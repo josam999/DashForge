@@ -9,6 +9,8 @@ const AR = {
     `أفضل ${dim}: ${best} بـ ${bestVal}، وأقل ${dim}: ${worst} بـ ${worstVal}.`,
   rep: (dim, best, bestVal, worst, worstVal) =>
     `أحسن ${dim}: ${best} بـ ${bestVal}، وأقل ${dim}: ${worst} بـ ${worstVal}.`,
+  countBy: (dim, best, bestN, worst, worstN) =>
+    `أكتر ${dim} فيه صفوف: ${best} (${bestN} صف)، وأقلها ${worst} (${worstN} صف).`,
   trendUp: (measure, rate, per, first, last) =>
     `الاتجاه طالع: ${measure} بيزيد بمعدل ${rate} كل ${per}، ومن ${first} لـ ${last} على مدى الفترة.`,
   trendDown: (measure, rate, per, first, last) =>
@@ -25,6 +27,7 @@ const AR = {
   noDate: 'مفيش عمود تاريخ مفهوم، فمفيش تحليل للاتجاه الزمني.',
   noMeasure: 'مفيش عمود أرقام واضح، فالتحليل هنا على عدد الصفوف بس.',
   rows: (n) => `عدد الصفوف بعد الفلاتر: ${n}.`,
+  partial: 'آخر فترة لسه مكمّلة، فمش محسوبة في اتجاه الخط.',
 };
 
 const EN = {
@@ -34,6 +37,8 @@ const EN = {
     `Best ${dim}: ${best} at ${bestVal}. Weakest: ${worst} at ${worstVal}.`,
   rep: (dim, best, bestVal, worst, worstVal) =>
     `Top ${dim}: ${best} at ${bestVal}. Lowest: ${worst} at ${worstVal}.`,
+  countBy: (dim, best, bestN, worst, worstN) =>
+    `Most rows by ${dim}: ${best} (${bestN} rows). Fewest: ${worst} (${worstN}).`,
   trendUp: (measure, rate, per, first, last) =>
     `Trend is up: ${measure} gains about ${rate} per ${per}, from ${first} to ${last} across the period.`,
   trendDown: (measure, rate, per, first, last) =>
@@ -50,21 +55,39 @@ const EN = {
   noDate: 'No readable date column, so there is no trend over time.',
   noMeasure: 'No clear number column, so this is counting rows only.',
   rows: (n) => `${n} rows after the filters.`,
+  partial: 'The last period is still filling up, so the trend line leaves it out.',
 };
 
 const RATE = /سعر|سعري|نسبة|معدل|متوسط|price|rate|avg|average|unit|percent|discount|خصم/i;
 const QTY = /كمية|عدد|quantity|qty|units?|count/i;
-const DATE = /تاريخ|يوم|شهر|date|day|month|time/i;
 const REGION = /منطقة|مدينة|محافظة|فرع|دولة|region|city|area|governorate|branch|country|state/i;
 const PRODUCT = /منتج|صنف|سلعة|خدمة|product|item|sku|service|category/i;
 const REP = /مندوب|بائع|موظف|عميل|اسم|rep|agent|seller|sales|owner|employee|customer|name/i;
 
+const DTF = new Map();
+function dtf(loc, opts) {
+  const key = loc + '|' + JSON.stringify(opts);
+  let f = DTF.get(key);
+  if (!f) { f = new Intl.DateTimeFormat(loc, opts); DTF.set(key, f); }
+  return f;
+}
+const NF = new Map();
+function nf(loc, opts) {
+  const key = loc + '|' + JSON.stringify(opts);
+  let f = NF.get(key);
+  if (!f) { f = new Intl.NumberFormat(loc, opts); NF.set(key, f); }
+  return f;
+}
+
 function fmt(n, lang, unit) {
   if (n == null || !Number.isFinite(n)) return '—';
+  if (Object.is(n, -0)) n = 0;
   let s;
   try {
-    s = new Intl.NumberFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', {
-      maximumFractionDigits: Math.abs(n) >= 100 ? 0 : 2,
+    s = nf(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', {
+      ...(Math.abs(n) > 0 && Math.abs(n) < 1
+        ? { maximumSignificantDigits: 4 }
+        : { maximumFractionDigits: Math.abs(n) >= 100 ? 0 : 2 }),
       notation: Math.abs(n) >= 1e6 ? 'compact' : 'standard',
     }).format(n);
   } catch { s = String(Math.round(n)); }
@@ -73,17 +96,25 @@ function fmt(n, lang, unit) {
 
 function fmtDay(ms, lang) {
   try {
-    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
+    return dtf(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
   } catch { return new Date(ms).toISOString().slice(0, 10); }
 }
 
 function fmtBucket(ms, mode, lang) {
   try {
     const loc = lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
-    if (mode === 'year') return new Intl.DateTimeFormat(loc, { year: 'numeric' }).format(new Date(ms));
-    if (mode === 'month') return new Intl.DateTimeFormat(loc, { year: 'numeric', month: 'long' }).format(new Date(ms));
-    return new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' }).format(new Date(ms));
+    if (mode === 'year') return dtf(loc, { year: 'numeric' }).format(new Date(ms));
+    if (mode === 'month') return dtf(loc, { year: 'numeric', month: 'long' }).format(new Date(ms));
+    return dtf(loc, { day: 'numeric', month: 'short' }).format(new Date(ms));
   } catch { return new Date(ms).toISOString().slice(0, 10); }
+}
+
+function bucketEnd(ms, mode) {
+  const d = new Date(ms);
+  if (mode === 'year') return new Date(d.getFullYear() + 1, 0, 1).getTime();
+  if (mode === 'month') return new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+  if (mode === 'hour') return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
 }
 
 function groupSum(rows, dimIndex, measureIndex) {
@@ -106,24 +137,31 @@ function stats(values) {
   return { mean, sd, n };
 }
 
+/** The columns that carry a measure, a date and some categories — read from the values. */
 function pickRoles(ds) {
   const cols = ds.columns;
-  const nums = cols.filter((c) => c.type === 'number' && c.distinct > 2);
-  const sums = nums.filter((c) => !RATE.test(c.name)).sort((a, b) => (b.sum || 0) - (a.sum || 0));
-  const measure = sums[0] || nums[0] || null;
+  const allNums = cols.filter((c) => c.type === 'number' && c.distinct > 2);
+  const usable = allNums.filter((c) => !c.idLike);
+  const nums = usable.length ? usable : allNums;
+  const full = nums.filter((c) => !c.mostlyEmpty);
+  const measure = (full.length ? full : nums).slice().sort((a, b) => {
+    const ra = RATE.test(a.name) ? 1 : 0, rb = RATE.test(b.name) ? 1 : 0;
+    if (ra !== rb) return ra - rb;
+    return (b.sum || 0) - (a.sum || 0);
+  })[0] || null;
   const qty = nums.find((c) => QTY.test(c.name)) || null;
-  const dates = cols.filter((c) => c.type === 'date' && c.distinct > 1).sort((a, b) => b.distinct - a.distinct);
-  const texts = cols.filter((c) => c.type === 'text' && c.distinct >= 2 && c.distinct <= 60).sort((a, b) => a.distinct - b.distinct);
+  const dates = cols.filter((c) => c.role === 'date' && c.distinct > 1).sort((a, b) => b.distinct - a.distinct);
+  const cats = cols.filter((c) => c.role === 'category').sort((a, b) => a.distinct - b.distinct);
   const used = new Set();
   const take = (re) => {
-    const hit = texts.find((c) => !used.has(c.key) && re.test(c.name));
+    const hit = cats.find((c) => !used.has(c.key) && re.test(c.name));
     if (hit) used.add(hit.key);
     return hit || null;
   };
   let region = take(REGION);
   let product = take(PRODUCT);
   let rep = take(REP);
-  for (const c of texts) {
+  for (const c of cats) {
     if (region && product && rep) break;
     if (used.has(c.key)) continue;
     if (!region) { region = c; used.add(c.key); }
@@ -143,24 +181,32 @@ function dimLabel(col, lang) {
 export function buildInsights(ds, rows, lang = 'ar') {
   const L = lang === 'ar' ? AR : EN;
   const out = [];
-  const { measure, qty, dates, region, product, rep } = pickRoles(ds);
+  const { measure, dates, region, product, rep } = pickRoles(ds);
   const mIdx = measure ? measure.index : null;
   const unit = measure ? measure.unit || '' : '';
   const total = mIdx == null ? rows.length : rows.reduce((s, r) => s + (Number.isFinite(r[mIdx]) ? r[mIdx] : 0), 0);
 
   out.push({ key: 'rows', text: L.rows(fmt(rows.length, lang)) });
 
-  if (mIdx == null) out.push({ key: 'nomeasure', text: L.noMeasure, dim: true });
+  if (mIdx == null) {
+    out.push({ key: 'nomeasure', text: L.noMeasure, dim: true });
+    const dim = region || product;
+    if (dim) {
+      const g = groupSum(rows, dim.index, null);
+      if (g.length >= 2 && g[0][1] !== g[g.length - 1][1]) {
+        out.push({ key: 'countby', text: L.countBy(dimLabel(dim, lang), String(g[0][0]), fmt(g[0][1], lang), String(g[g.length - 1][0]), fmt(g[g.length - 1][1], lang)) });
+      }
+    }
+  }
 
   // strongest / weakest category
   if (region && mIdx != null) {
     const g = groupSum(rows, region.index, mIdx);
-    if (g.length >= 2) {
+    if (g.length >= 2 && g[0][1] !== g[g.length - 1][1]) {
       const [best, bestVal] = g[0];
       const [worst, worstVal] = g[g.length - 1];
       const share = total ? Math.round((bestVal / total) * 100) : 0;
-      const dimName = lang === 'ar' ? region.name.replace(/^ال/, '') : region.name;
-      out.push({ key: 'region', text: L.strongest(dimName, String(best), fmt(bestVal, lang, unit), share, String(worst), fmt(worstVal, lang, unit)) });
+      out.push({ key: 'region', text: L.strongest(dimLabel(region, lang), String(best), fmt(bestVal, lang, unit), share, String(worst), fmt(worstVal, lang, unit)) });
     }
   } else if (mIdx != null) {
     out.push({ key: 'noregion', text: L.noDim(lang === 'ar' ? 'أقوى وأضعف فئة' : 'the strongest category'), dim: true });
@@ -183,7 +229,7 @@ export function buildInsights(ds, rows, lang = 'ar') {
   }
 
   // trend over time
-  if (dates.length && mIdx != null) {
+  if (dates.length) {
     const dcol = dates[0];
     let min = Infinity, max = -Infinity;
     for (const r of rows) { const v = r[dcol.index]; if (v == null) continue; if (v < min) min = v; if (v > max) max = v; }
@@ -198,15 +244,21 @@ export function buildInsights(ds, rows, lang = 'ar') {
         const key = mode === 'year' ? new Date(d.getFullYear(), 0, 1).getTime()
           : mode === 'month' ? new Date(d.getFullYear(), d.getMonth(), 1).getTime()
           : new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-        const amt = Number.isFinite(r[mIdx]) ? r[mIdx] : 0;
+        const amt = mIdx == null ? 1 : (Number.isFinite(r[mIdx]) ? r[mIdx] : 0);
         buckets.set(key, (buckets.get(key) || 0) + amt);
       }
       const series = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
       if (series.length >= 2) {
-        // a straight line through the periods, so one odd month cannot fake a trend
-        const n = series.length;
-        const xs = series.map((_, i) => i);
-        const ys = series.map((s) => s[1]);
+        // a still-filling last period is not comparable, so the line is fitted without it
+        let fit = series;
+        let partial = false;
+        if (series.length >= 3 && bucketEnd(series[series.length - 1][0], mode) > max + 1) {
+          fit = series.slice(0, -1);
+          partial = true;
+        }
+        const n = fit.length;
+        const xs = fit.map((_, i) => i);
+        const ys = fit.map((s) => s[1]);
         const mx = xs.reduce((a, b) => a + b, 0) / n;
         const my = ys.reduce((a, b) => a + b, 0) / n;
         let num = 0, den = 0;
@@ -218,30 +270,32 @@ export function buildInsights(ds, rows, lang = 'ar') {
         const label = (ms) => fmtBucket(ms, mode, lang);
         const perName = mode === 'year' ? (lang === 'ar' ? 'سنة' : 'year') : mode === 'month' ? (lang === 'ar' ? 'شهر' : 'month') : (lang === 'ar' ? 'يوم' : 'day');
         const rate = fmt(Math.abs(slope), lang, unit);
+        const measureName = measure ? measure.name : (lang === 'ar' ? 'عدد الصفوف' : 'row count');
         if (change != null && change > 5) {
-          out.push({ key: 'trend', text: L.trendUp(measure.name, rate, perName, fmt(fittedFirst, lang, unit), fmt(fittedLast, lang, unit)) });
+          out.push({ key: 'trend', text: L.trendUp(measureName, rate, perName, fmt(fittedFirst, lang, unit), fmt(fittedLast, lang, unit)) });
         } else if (change != null && change < -5) {
-          out.push({ key: 'trend', text: L.trendDown(measure.name, rate, perName, fmt(fittedFirst, lang, unit), fmt(fittedLast, lang, unit)) });
+          out.push({ key: 'trend', text: L.trendDown(measureName, rate, perName, fmt(fittedFirst, lang, unit), fmt(fittedLast, lang, unit)) });
         } else {
-          out.push({ key: 'trend', text: L.trendFlat(measure.name, rate, perName) });
+          out.push({ key: 'trend', text: L.trendFlat(measureName, rate, perName) });
         }
+        if (partial) out.push({ key: 'partial', text: L.partial, dim: true });
         const peak = series.reduce((a, b) => (b[1] > a[1] ? b : a), series[0]);
         out.push({ key: 'peak', text: L.peak(label(peak[0]), fmt(peak[1], lang, unit)) });
 
         // spike or dip against the other periods
-        if (series.length >= 4) {
-          const vals = series.map((s) => s[1]);
+        if (fit.length >= 4) {
+          const vals = fit.map((s) => s[1]);
           const { mean, sd } = stats(vals);
           if (sd > 0) {
-            const high = series.find((s) => s[1] > mean + 2.5 * sd);
-            const low = series.find((s) => s[1] < mean - 2.5 * sd && mean > 0);
+            const high = fit.find((s) => s[1] > mean + 2.5 * sd);
+            const low = fit.find((s) => s[1] < mean - 2.5 * sd && mean > 0);
             if (high) out.push({ key: 'spike', text: L.spike(label(high[0]), fmt(high[1], lang, unit), fmt(mean, lang, unit)) });
             else if (low) out.push({ key: 'dip', text: L.dip(label(low[0]), fmt(low[1], lang, unit), fmt(mean, lang, unit)) });
           }
         }
       }
     }
-  } else if (!dates.length) {
+  } else {
     out.push({ key: 'nodate', text: L.noDate, dim: true });
   }
 
@@ -259,7 +313,7 @@ export function buildInsights(ds, rows, lang = 'ar') {
       for (const c of [product, region, rep]) {
         if (c && best.row[c.index] != null) bits.push(String(best.row[c.index]));
       }
-      const where = bits.length ? (lang === 'ar' ? ` — ${bits.join(' · ')}` : ` — ${bits.join(' · ')}`) : '';
+      const where = bits.length ? ` — ${bits.join(' · ')}` : '';
       out.push({ key: 'biggest', text: L.biggest(fmt(best.v, lang, unit), where) });
     }
   }
@@ -285,7 +339,7 @@ export function buildInsights(ds, rows, lang = 'ar') {
         const bits = [];
         if (dates.length && row && row[dates[0].index] != null) bits.push(fmtDay(row[dates[0].index], lang));
         for (const c of [product, region, rep]) if (c && row && row[c.index] != null) bits.push(String(row[c.index]));
-        const where = bits.length ? (lang === 'ar' ? ` (${bits.join(' · ')})` : ` (${bits.join(' · ')})`) : '';
+        const where = bits.length ? ` (${bits.join(' · ')})` : '';
         out.push({ key: 'outlier', text: L.outlier(fmt(biggestFar, lang, unit), where, fmt(mean, lang, unit)) });
       }
     }
