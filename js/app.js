@@ -3,8 +3,13 @@
 import { readFile } from './parse.js';
 import { renderChart, kpiValue, fmtNum, PALETTE } from './charts.js';
 
-/* Set to the Worker that stores published dashboards. */
-export const API_BASE = 'https://dashforge-api.josami0001.workers.dev';
+/* Where a published dashboard can live, in the order the app tries them.
+   The first is the Cloudflare Worker, the second is the Reverhost backup service. */
+export const HOSTS = [
+  { name: 'worker', label: { ar: 'الخدمة الأساسية', en: 'main service' }, base: 'https://dashforge-api.josami0001.workers.dev' },
+  { name: 'backup', label: { ar: 'الخدمة الاحتياطية', en: 'backup service' }, base: 'https://dashforge-backup.easyhost.fun' },
+].filter((h) => h.base);
+export const API_BASE = HOSTS[0].base;
 
 const LS = {
   lang: 'df.lang',
@@ -164,6 +169,7 @@ const state = {
   reading: false,
   selfLink: null,
   inline: false,
+  hostUsed: null,
 };
 
 function readPublished() {
@@ -410,6 +416,11 @@ async function loadSample() {
   render();
 }
 
+function hostLabel(name) {
+  const h = HOSTS.find((x) => x.name === name);
+  return h ? (state.lang === 'ar' ? h.label.ar : h.label.en) : '';
+}
+
 /* ---------- publishing ---------- */
 
 async function gzipBytes(bytes) {
@@ -509,17 +520,31 @@ async function publish() {
       render();
       return;
     }
-    const res = await fetch(`${API_BASE}/api/publish?enc=${enc}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/octet-stream' },
-      body,
-    });
-    if (!res.ok) {
-      const info = await res.json().catch(() => ({}));
-      throw new Error(info.error || `HTTP ${res.status}`);
+    let out = null, usedHost = null, lastErr = null;
+    for (const host of HOSTS) {
+      try {
+        const res = await fetch(`${host.base}/api/publish?enc=${enc}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/octet-stream' },
+          body,
+        });
+        if (!res.ok) {
+          const info = await res.json().catch(() => ({}));
+          throw new Error(info.error || `HTTP ${res.status}`);
+        }
+        out = await res.json();
+        usedHost = host;
+        break;
+      } catch (err) {
+        lastErr = err;
+      }
     }
-    const out = await res.json();
-    state.share = { id: out.id, key: out.key, url: out.url, bytes: body.byteLength, rows: state.ds.rowCount, created: Date.now(), title: payload.title };
+    if (!out) throw lastErr || new Error('no host answered');
+    const shareUrl = `${location.origin}${location.pathname}#v=${out.id}`;
+    state.share = {
+      id: out.id, key: out.key, url: shareUrl, bytes: body.byteLength,
+      rows: state.ds.rowCount, created: Date.now(), title: payload.title, host: usedHost.name,
+    };
     state.published.unshift({ ...state.share });
     savePublished();
     state.busy = false;
@@ -555,11 +580,19 @@ async function makeSelfLink() {
 
 async function deleteShare(entry) {
   try {
-    const res = await fetch(`${API_BASE}/api/d/${entry.id}`, {
-      method: 'DELETE',
-      headers: { 'x-edit-key': entry.key || '' },
-    });
-    if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+    const order = HOSTS.slice().sort((a, b) => (a.name === entry.host ? -1 : b.name === entry.host ? 1 : 0));
+    let ok = false, lastErr = null;
+    for (const host of order) {
+      try {
+        const res = await fetch(`${host.base}/api/d/${entry.id}`, {
+          method: 'DELETE',
+          headers: { 'x-edit-key': entry.key || '' },
+        });
+        if (res.ok || res.status === 404) { ok = true; break; }
+        lastErr = new Error(`HTTP ${res.status}`);
+      } catch (err) { lastErr = err; }
+    }
+    if (!ok) throw lastErr || new Error('no host answered');
     state.published = state.published.filter((p) => p.id !== entry.id);
     savePublished();
     if (state.share && state.share.id === entry.id) state.share = null;
@@ -577,9 +610,16 @@ async function loadShared(id) {
   state.viewerError = '';
   render();
   try {
-    const res = await fetch(`${API_BASE}/api/d/${id}`);
-    if (!res.ok) throw new Error(res.status === 404 ? t('notFound') : `HTTP ${res.status}`);
-    const wrap = await res.json();
+    let wrap = null, answered = null, notFound = 0;
+    for (const host of HOSTS) {
+      try {
+        const res = await fetch(`${host.base}/api/d/${id}`);
+        if (res.ok) { wrap = await res.json(); answered = host; break; }
+        if (res.status === 404) notFound++;
+      } catch { /* try the next host */ }
+    }
+    if (!wrap) throw new Error(notFound ? t('notFound') : t('errNetwork'));
+    state.hostUsed = answered;
     let text;
     if (wrap.enc === 'gzip') text = await gunzipBase64(wrap.payload);
     else text = atob(wrap.payload);
@@ -879,7 +919,7 @@ function shareResultHtml() {
       <input class="link" dir="ltr" readonly value="${esc(state.share.url)}" id="shareUrl">
       <button class="btn primary" data-act="copy" data-url="${esc(state.share.url)}">${esc(t('copy'))}</button>
     </div>
-    <p class="meta">${esc(t('readOnlyNote'))}</p>
+    <p class="meta">${esc(t('readOnlyNote'))}${state.share.host ? ` · ${esc(hostLabel(state.share.host))}` : ''}</p>
     <div class="row">
       <a class="btn" href="${esc(state.share.url)}" target="_blank" rel="noopener">${esc(t('open'))}</a>
       <button class="btn danger" data-act="del-share" data-id="${state.share.id}">${esc(t('deleteLink'))}</button>
