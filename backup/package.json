@@ -1,0 +1,9 @@
+{
+  "name": "dashforge-backup",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Backup store for DashForge share links",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "pg": "^8.11.5" }
+}
