@@ -7,31 +7,45 @@ export const NEUTRAL = '#A19F9D';
 export const GRID = '#E1DFDD';
 export const AXIS = '#605E5C';
 export const INK = '#252423';
+const NEG = '#D64550';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function fmtNum(n, locale = 'en', compact = false, unit = '') {
   if (n == null || !Number.isFinite(n)) return '—';
+  if (Object.is(n, -0)) n = 0;
   const opts = compact
     ? { notation: 'compact', maximumFractionDigits: 1 }
-    : { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2 };
+    : Math.abs(n) > 0 && Math.abs(n) < 1
+      ? { maximumSignificantDigits: 4 }
+      : { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2 };
   let s;
   try { s = new Intl.NumberFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', opts).format(n); }
   catch { s = String(Math.round(n)); }
   return unit === '%' ? s + '%' : s;
 }
 
+/* One formatter per shape: building an Intl.DateTimeFormat per label is what
+   made a 50,000-row file take seconds to draw. */
+const DTF = new Map();
+function dtf(loc, opts) {
+  const key = loc + '|' + JSON.stringify(opts);
+  let f = DTF.get(key);
+  if (!f) { f = new Intl.DateTimeFormat(loc, opts); DTF.set(key, f); }
+  return f;
+}
+
 export function fmtDate(ms, locale = 'en', mode = 'day') {
   const d = new Date(ms);
   const loc = locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
   try {
-    if (mode === 'year') return new Intl.DateTimeFormat(loc, { year: 'numeric' }).format(d);
+    if (mode === 'year') return dtf(loc, { year: 'numeric' }).format(d);
     if (mode === 'month') {
       const sameYear = new Date().getFullYear() === d.getFullYear();
-      return new Intl.DateTimeFormat(loc, sameYear ? { month: 'short' } : { month: 'short', year: 'numeric' }).format(d);
+      return dtf(loc, sameYear ? { month: 'short' } : { month: 'short', year: 'numeric' }).format(d);
     }
-    if (mode === 'hour') return new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric', hour: '2-digit' }).format(d);
-    return new Intl.DateTimeFormat(loc, { year: '2-digit', month: 'short', day: 'numeric' }).format(d);
+    if (mode === 'hour') return dtf(loc, { month: 'short', day: 'numeric', hour: '2-digit' }).format(d);
+    return dtf(loc, { year: '2-digit', month: 'short', day: 'numeric' }).format(d);
   } catch { return d.toISOString().slice(0, 10); }
 }
 
@@ -57,14 +71,23 @@ function bucketKey(ms, mode) {
   return new Date(d.getFullYear(), 0, 1).getTime();
 }
 
+/** The instant a bucket closes, so the last one can be marked when it is still filling up. */
+function bucketEnd(key, mode) {
+  const d = new Date(key);
+  if (mode === 'hour') return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
+  if (mode === 'day') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  if (mode === 'month') return new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+  return new Date(d.getFullYear() + 1, 0, 1).getTime();
+}
+
 function aggregate(values, agg) {
   const nums = values.filter((v) => v != null && Number.isFinite(v));
   if (agg === 'count') return values.length;
   if (!nums.length) return null;
   if (agg === 'sum') return nums.reduce((a, b) => a + b, 0);
   if (agg === 'avg') return nums.reduce((a, b) => a + b, 0) / nums.length;
-  if (agg === 'min') return Math.min(...nums);
-  if (agg === 'max') return Math.max(...nums);
+  if (agg === 'min') return nums.reduce((a, b) => (b < a ? b : a), nums[0]);
+  if (agg === 'max') return nums.reduce((a, b) => (b > a ? b : a), nums[0]);
   return null;
 }
 
@@ -78,7 +101,12 @@ export function aggregateRows(rows, ds, spec) {
 
   const groups = new Map();
   let mode = null;
-  if (dimCol.type === 'date') mode = dateBucket(rows, dimCol.index).mode;
+  let dataMax = -Infinity;
+  if (dimCol.type === 'date') {
+    const b = dateBucket(rows, dimCol.index);
+    mode = b.mode;
+    dataMax = b.max;
+  }
 
   for (const r of rows) {
     let raw = r[dimCol.index];
@@ -106,6 +134,11 @@ export function aggregateRows(rows, ds, spec) {
 
   if (dimCol.type === 'date') {
     list.sort((a, b) => a.key - b.key);
+    // the last period is usually still filling up: say so instead of drawing a cliff
+    if (list.length && Number.isFinite(dataMax)) {
+      const last = list[list.length - 1];
+      last.partial = bucketEnd(last.key, mode) > dataMax + 1;
+    }
   } else {
     const sort = spec.sort || 'desc';
     if (sort === 'asc') list.sort((a, b) => a.value - b.value);
@@ -151,35 +184,40 @@ function histogram(rows, colIndex, bins = 10) {
 
 /* ---------- svg helpers ---------- */
 
-function niceTicks(max, count = 4) {
-  if (!(max > 0)) return [0];
-  const raw = max / count;
+/** Ticks that cover the data, including zero so negative values have somewhere to go. */
+function niceDomain(min, max, count = 4) {
+  let lo = Math.min(0, Number.isFinite(min) ? min : 0);
+  let hi = Math.max(0, Number.isFinite(max) ? max : 0);
+  if (hi === lo) hi = lo + 1;
+  const raw = (hi - lo) / count;
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const norm = raw / mag;
   const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+  lo = Math.floor(lo / step) * step;
+  hi = Math.ceil(hi / step) * step;
+  if (hi === lo) hi = lo + step;
   const ticks = [];
-  for (let v = 0; v <= max + step * 0.001; v += step) ticks.push(v);
-  // the axis has to reach the biggest value, or marks draw above the plot
-  if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
-  return ticks;
+  for (let v = lo; v <= hi + step * 1e-6; v += step) ticks.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toFixed(10)));
+  return { ticks, lo, hi };
+}
+
+function axes(W, H, pad, min, max, locale, unit) {
+  const { ticks, lo, hi } = niceDomain(min, max);
+  const plotH = H - pad.t - pad.b;
+  const yAt = (v) => pad.t + plotH - ((v - lo) / (hi - lo)) * plotH;
+  let g = '';
+  for (const t of ticks) {
+    const y = yAt(t);
+    const zero = t === 0;
+    g += `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="${zero && lo < 0 ? '#C8C6C4' : GRID}" stroke-width="1"/>`;
+    g += `<text x="${pad.l - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${AXIS}">${esc(fmtNum(t, locale, true, unit))}</text>`;
+  }
+  return { g, yAt, lo, hi, zeroY: yAt(0) };
 }
 
 function truncate(s, n) {
   s = String(s);
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
-}
-
-function axes(W, H, pad, max, locale, unit) {
-  const ticks = niceTicks(max);
-  const top = ticks[ticks.length - 1] || 1;
-  const plotH = H - pad.t - pad.b;
-  let g = '';
-  for (const t of ticks) {
-    const y = pad.t + plotH - (t / top) * plotH;
-    g += `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="#E1DFDD" stroke-width="1"/>`;
-    g += `<text x="${pad.l - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#605E5C">${esc(fmtNum(t, locale, true, unit))}</text>`;
-  }
-  return { g, top };
 }
 
 /* ---------- chart renderers ---------- */
@@ -190,25 +228,28 @@ function renderBar(rows, ds, spec, W, H) {
   const list = a.list;
   const pad = { t: 14, r: 10, b: 44, l: 46 };
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
-  const max = Math.max(...list.map((d) => d.value), 0);
-  const { g, top } = axes(W, H, pad, max, spec.locale, a.mCol && a.mCol.unit);
+  const vals = list.map((d) => d.value);
+  const { g, yAt, zeroY } = axes(W, H, pad, Math.min(...vals), Math.max(...vals), spec.locale, a.mCol && a.mCol.unit);
   const bw = plotW / list.length;
   const barW = Math.max(4, Math.min(56, bw * 0.66));
   let bars = '';
   list.forEach((d, i) => {
-    const h = top ? Math.max(1, (d.value / top) * plotH) : 1;
+    const yv = yAt(d.value);
+    const h = Math.max(1, Math.abs(yv - zeroY));
+    const y = Math.min(yv, zeroY);
     const x = pad.l + i * bw + (bw - barW) / 2;
-    const y = pad.t + plotH - h;
-    bars += `<rect class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${d.isOthers ? NEUTRAL : ACCENT}"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></rect>`;
+    const fill = d.isOthers ? NEUTRAL : d.value < 0 ? NEG : ACCENT;
+    bars += `<rect class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></rect>`;
     if (list.length <= 8) {
-      bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#605E5C">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
+      const ly = d.value < 0 ? y + h + 11 : y - 4;
+      bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${AXIS}">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
     }
     const rot = list.length > 6;
     const lx = pad.l + i * bw + bw / 2;
     if (rot) {
-      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="end" transform="rotate(-35 ${lx.toFixed(1)} ${(pad.t + plotH + 12).toFixed(1)})">${esc(truncate(d.label, 14))}</text>`;
+      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9.5" fill="${AXIS}" text-anchor="end" transform="rotate(-35 ${lx.toFixed(1)} ${(pad.t + plotH + 12).toFixed(1)})">${esc(truncate(d.label, 14))}</text>`;
     } else {
-      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="middle">${esc(truncate(d.label, 12))}</text>`;
+      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9.5" fill="${AXIS}" text-anchor="middle">${esc(truncate(d.label, 12))}</text>`;
     }
   });
   return g + bars;
@@ -223,16 +264,21 @@ function renderHBar(rows, ds, spec, W, H) {
   const padL = labelW + 10;
   const plotW = Math.max(40, W - padL - valueW);
   const rowH = Math.min(32, (H - 12) / list.length);
-  const max = Math.max(...list.map((d) => d.value), 0);
-  const chars = Math.max(6, Math.floor(labelW / 6.6));
+  const vals = list.map((d) => d.value);
+  const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+  const span = hi - lo || 1;
+  const x0 = padL + ((0 - lo) / span) * plotW;
   let out = '';
+  if (lo < 0) out += `<line x1="${x0.toFixed(1)}" y1="4" x2="${x0.toFixed(1)}" y2="${(6 + list.length * rowH).toFixed(1)}" stroke="#C8C6C4" stroke-width="1"/>`;
   list.forEach((d, i) => {
     const y = 6 + i * rowH;
-    const w = max ? Math.max(2, (d.value / max) * plotW) : 2;
-    out += `<text x="${labelW}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="#605E5C">${esc(truncate(d.label, chars))}</text>`;
+    const w = Math.max(2, (Math.abs(d.value) / span) * plotW);
+    const x = d.value < 0 ? x0 - w : x0;
+    const fill = d.isOthers ? NEUTRAL : d.value < 0 ? NEG : ACCENT;
+    out += `<text x="${labelW}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="${AXIS}">${esc(truncate(d.label, Math.max(6, Math.floor(labelW / 6.6))))}</text>`;
     out += `<rect x="${padL}" y="${(y + 4).toFixed(1)}" width="${plotW}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="#F3F2F1"/>`;
-    out += `<rect class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" x="${padL}" y="${(y + 4).toFixed(1)}" width="${w.toFixed(1)}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="${d.isOthers ? NEUTRAL : ACCENT}"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></rect>`;
-    out += `<text x="${(W - 6).toFixed(1)}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="#252423">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
+    out += `<rect class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" width="${w.toFixed(1)}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="${fill}"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></rect>`;
+    out += `<text x="${(W - 6).toFixed(1)}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="${INK}">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
   });
   return out;
 }
@@ -241,39 +287,51 @@ function renderLine(rows, ds, spec, W, H, area = false) {
   const a = aggregateRows(rows, ds, spec);
   if (!a || a.list.length < 2) return null;
   const list = a.list;
-  const pad = { t: 16, r: 14, b: spec.axisTitles ? 62 : 40, l: spec.axisTitles ? 78 : 48 };
+  const pad = { t: 18, r: 14, b: spec.axisTitles ? 62 : 40, l: spec.axisTitles ? 78 : 48 };
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
-  const max = Math.max(...list.map((d) => d.value), 0);
-  const { g, top } = axes(W, H, pad, max, spec.locale, a.mCol && a.mCol.unit);
+  const vals = list.map((d) => d.value);
+  const { g, yAt, zeroY } = axes(W, H, pad, Math.min(...vals), Math.max(...vals), spec.locale, a.mCol && a.mCol.unit);
   const xAt = (i) => pad.l + (list.length === 1 ? plotW / 2 : (i / (list.length - 1)) * plotW);
-  const yAt = (v) => pad.t + plotH - (top ? (v / top) * plotH : 0);
+  const lastPartial = !!(list[list.length - 1] && list[list.length - 1].partial);
+  const solidEnd = lastPartial ? list.length - 2 : list.length - 1;
   let path = '';
-  list.forEach((d, i) => { path += (i ? ' L' : 'M') + xAt(i).toFixed(1) + ' ' + yAt(d.value).toFixed(1); });
+  for (let i = 0; i <= solidEnd; i++) path += (i ? ' L' : 'M') + xAt(i).toFixed(1) + ' ' + yAt(list[i].value).toFixed(1);
   let out = g;
-  if (area) {
-    out += `<path d="${path} L${xAt(list.length - 1).toFixed(1)} ${(pad.t + plotH).toFixed(1)} L${xAt(0).toFixed(1)} ${(pad.t + plotH).toFixed(1)} Z" fill="${ACCENT}" opacity="0.16"/>`;
+  if (area && path) {
+    out += `<path d="${path} L${xAt(solidEnd).toFixed(1)} ${zeroY.toFixed(1)} L${xAt(0).toFixed(1)} ${zeroY.toFixed(1)} Z" fill="${ACCENT}" opacity="0.16"/>`;
   }
-  out += `<path d="${path}" fill="none" stroke="${ACCENT}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if (path) out += `<path d="${path}" fill="none" stroke="${ACCENT}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+  // the still-filling period is drawn dashed, so nobody reads the drop as a real fall
+  if (lastPartial && list.length >= 2) {
+    const i = list.length - 1;
+    const dashed = `M${xAt(i - 1).toFixed(1)} ${yAt(list[i - 1].value).toFixed(1)} L${xAt(i).toFixed(1)} ${yAt(list[i].value).toFixed(1)}`;
+    if (area) out += `<path d="${dashed} L${xAt(i).toFixed(1)} ${zeroY.toFixed(1)} L${xAt(i - 1).toFixed(1)} ${zeroY.toFixed(1)} Z" fill="${ACCENT}" opacity="0.07"/>`;
+    out += `<path d="${dashed}" fill="none" stroke="${ACCENT}" stroke-width="2.4" stroke-dasharray="5 4" stroke-linecap="round"/>`;
+  }
   const step = Math.ceil(list.length / (W < 430 ? 5 : 8));
   list.forEach((d, i) => {
     if (list.length <= 60 || i % step === 0) {
-      out += `<circle class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" cx="${xAt(i).toFixed(1)}" cy="${yAt(d.value).toFixed(1)}" r="${list.length > 40 ? 2.4 : 4}" fill="#FFFFFF" stroke="${ACCENT}" stroke-width="2"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></circle>`;
+      const hollow = d.partial;
+      out += `<circle class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}${d.partial ? ' · ' + esc(spec.partialLabel || 'partial') : ''}" cx="${xAt(i).toFixed(1)}" cy="${yAt(d.value).toFixed(1)}" r="${list.length > 40 ? 2.4 : 4}" fill="${hollow ? '#FFFFFF' : '#FFFFFF'}" stroke="${ACCENT}" stroke-width="2" ${hollow ? 'stroke-dasharray="2 2"' : ''}><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></circle>`;
     }
     if (i % step === 0) {
       const lx = xAt(i).toFixed(1), ly = (pad.t + plotH + 16).toFixed(1);
       if ((W < 430 && list.length > 5) || list.length > 9) {
-        out += `<text x="${lx}" y="${ly}" font-size="10" fill="#605E5C" text-anchor="end" transform="rotate(-32 ${lx} ${ly})">${esc(truncate(d.label, 12))}</text>`;
+        out += `<text x="${lx}" y="${ly}" font-size="10" fill="${AXIS}" text-anchor="end" transform="rotate(-32 ${lx} ${ly})">${esc(truncate(d.label, 12))}</text>`;
       } else {
-        out += `<text x="${lx}" y="${ly}" font-size="10.5" fill="#605E5C" text-anchor="middle">${esc(truncate(d.label, 11))}</text>`;
+        out += `<text x="${lx}" y="${ly}" font-size="10.5" fill="${AXIS}" text-anchor="middle">${esc(truncate(d.label, 11))}</text>`;
       }
     }
   });
+  if (lastPartial) {
+    out += `<text x="${(W - pad.r).toFixed(1)}" y="11" text-anchor="end" font-size="9.5" fill="${AXIS}">${esc(spec.partialLabel || 'partial period')}</text>`;
+  }
   if (spec.axisTitles) {
     const yName = a.mCol ? a.mCol.name : '';
     const xName = a.dimCol ? a.dimCol.name : '';
     const cy = (pad.t + plotH / 2).toFixed(1);
-    out += `<text x="14" y="${cy}" font-size="10.5" fill="#605E5C" text-anchor="middle" transform="rotate(-90 14 ${cy})">${esc(truncate(yName, 24))}</text>`;
-    out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="10" fill="#605E5C" text-anchor="middle">${esc(truncate(xName, 30))}</text>`;
+    out += `<text x="14" y="${cy}" font-size="10.5" fill="${AXIS}" text-anchor="middle" transform="rotate(-90 14 ${cy})">${esc(truncate(yName, 24))}</text>`;
+    out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="10" fill="${AXIS}" text-anchor="middle">${esc(truncate(xName, 30))}</text>`;
   }
   return out;
 }
@@ -314,8 +372,8 @@ function renderPie(rows, ds, spec, W, H) {
     const lx = 12 + col * colW;
     const ly = 190 + row * 22;
     out += `<rect x="${lx}" y="${(ly - 8).toFixed(1)}" width="9" height="9" rx="2" fill="${d.isOthers ? NEUTRAL : PALETTE[i % PALETTE.length]}"/>`;
-    out += `<text x="${lx + 14}" y="${ly.toFixed(1)}" font-size="10.5" fill="#605E5C">${esc(truncate(d.label, Math.max(10, Math.floor(colW / 8) - 4)))}</text>`;
-    out += `<text x="${lx + colW - 8}" y="${ly.toFixed(1)}" text-anchor="end" font-size="10.5" fill="#605E5C">${esc(fmtNum(Math.round((d.value / total) * 100), spec.locale))}%</text>`;
+    out += `<text x="${lx + 14}" y="${ly.toFixed(1)}" font-size="10.5" fill="${AXIS}">${esc(truncate(d.label, Math.max(10, Math.floor(colW / 8) - 4)))}</text>`;
+    out += `<text x="${lx + colW - 8}" y="${ly.toFixed(1)}" text-anchor="end" font-size="10.5" fill="${AXIS}">${esc(fmtNum(Math.round((d.value / total) * 100), spec.locale))}%</text>`;
   });
   return out;
 }
@@ -338,15 +396,15 @@ function renderScatter(rows, ds, spec, W, H) {
   const xmin = Math.min(...xs), xmax = Math.max(...xs), ymin = Math.min(...ys), ymax = Math.max(...ys);
   const xAt = (v) => pad.l + (xmax === xmin ? plotW / 2 : ((v - xmin) / (xmax - xmin)) * plotW);
   const yAt = (v) => pad.t + plotH - (ymax === ymin ? plotH / 2 : ((v - ymin) / (ymax - ymin)) * plotH);
-  let out = `<line x1="${pad.l}" y1="${pad.t + plotH}" x2="${W - pad.r}" y2="${pad.t + plotH}" stroke="#E1DFDD"/>`;
-  out += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${pad.t + plotH}" stroke="#E1DFDD"/>`;
+  let out = `<line x1="${pad.l}" y1="${pad.t + plotH}" x2="${W - pad.r}" y2="${pad.t + plotH}" stroke="${GRID}"/>`;
+  out += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${pad.t + plotH}" stroke="${GRID}"/>`;
   for (const p of sample) {
     out += `<circle cx="${xAt(p[0]).toFixed(1)}" cy="${yAt(p[1]).toFixed(1)}" r="2.8" fill="${ACCENT}" opacity="0.62"><title>${esc(fmtNum(p[0], spec.locale))}, ${esc(fmtNum(p[1], spec.locale))}</title></circle>`;
   }
-  out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="middle">${esc(truncate(xCol.name, 26))}</text>`;
-  out += `<text x="10" y="${(pad.t + plotH / 2).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="middle" transform="rotate(-90 10 ${(pad.t + plotH / 2).toFixed(1)})">${esc(truncate(yCol.name, 22))}</text>`;
-  out += `<text x="${pad.l - 6}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="end">${esc(fmtNum(xmin, spec.locale, true))}</text>`;
-  out += `<text x="${W - pad.r}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="end">${esc(fmtNum(xmax, spec.locale, true))}</text>`;
+  out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="9.5" fill="${AXIS}" text-anchor="middle">${esc(truncate(xCol.name, 26))}</text>`;
+  out += `<text x="10" y="${(pad.t + plotH / 2).toFixed(1)}" font-size="9.5" fill="${AXIS}" text-anchor="middle" transform="rotate(-90 10 ${(pad.t + plotH / 2).toFixed(1)})">${esc(truncate(yCol.name, 22))}</text>`;
+  out += `<text x="${pad.l - 6}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="${AXIS}" text-anchor="end">${esc(fmtNum(xmin, spec.locale, true))}</text>`;
+  out += `<text x="${W - pad.r}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="${AXIS}" text-anchor="end">${esc(fmtNum(xmax, spec.locale, true))}</text>`;
   return out;
 }
 
@@ -358,18 +416,18 @@ function renderHist(rows, ds, spec, W, H) {
   const pad = { t: 14, r: 10, b: 40, l: 46 };
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
   const max = Math.max(...bins.map((b) => b.value), 0);
-  const { g, top } = axes(W, H, pad, max, spec.locale);
+  const { g, yAt, zeroY } = axes(W, H, pad, 0, max, spec.locale);
   const bw = plotW / bins.length;
   let out = g;
   bins.forEach((b, i) => {
-    const h = top ? Math.max(1, (b.value / top) * plotH) : 1;
+    const h = Math.max(1, Math.abs(yAt(b.value) - zeroY));
     const x = pad.l + i * bw + 1;
-    out += `<rect class="hit" data-tip="${esc(fmtNum(b.from, spec.locale))} – ${esc(fmtNum(b.to, spec.locale))}: ${b.value}" x="${x.toFixed(1)}" y="${(pad.t + plotH - h).toFixed(1)}" width="${Math.max(2, bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${ACCENT}" opacity="0.85"><title>${esc(fmtNum(b.from, spec.locale))} – ${esc(fmtNum(b.to, spec.locale))}: ${b.value}</title></rect>`;
+    out += `<rect class="hit" data-tip="${esc(fmtNum(b.from, spec.locale))} – ${esc(fmtNum(b.to, spec.locale))}: ${b.value}" x="${x.toFixed(1)}" y="${(zeroY - h).toFixed(1)}" width="${Math.max(2, bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${ACCENT}" opacity="0.85"><title>${esc(fmtNum(b.from, spec.locale))} – ${esc(fmtNum(b.to, spec.locale))}: ${b.value}</title></rect>`;
     if (i % Math.ceil(bins.length / 5) === 0) {
-      out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="middle">${esc(fmtNum(b.from, spec.locale, true))}</text>`;
+      out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9" fill="${AXIS}" text-anchor="middle">${esc(fmtNum(b.from, spec.locale, true))}</text>`;
     }
   });
-  out += `<text x="${W - pad.r}" y="${(H - 4).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="end">${esc(fmtNum(bins[bins.length - 1].to, spec.locale, true))}</text>`;
+  out += `<text x="${W - pad.r}" y="${(H - 4).toFixed(1)}" font-size="9" fill="${AXIS}" text-anchor="end">${esc(fmtNum(bins[bins.length - 1].to, spec.locale, true))}</text>`;
   return out;
 }
 
@@ -377,7 +435,7 @@ function renderHist(rows, ds, spec, W, H) {
 export function renderChart(spec, ds, rows, opts = {}) {
   const W = opts.width || 620;
   let H = opts.height || 220;
-  const s = { locale: opts.locale || 'en', otherLabel: opts.otherLabel, ...spec };
+  const s = { locale: opts.locale || 'en', otherLabel: opts.otherLabel, partialLabel: opts.partialLabel, ...spec };
   // a horizontal bar chart is as tall as its rows, so the visual hugs its bars
   if (s.type === 'hbar') {
     const a = aggregateRows(rows, ds, s);
