@@ -376,8 +376,14 @@ function renderHist(rows, ds, spec, W, H) {
 /** Draws one chart. Returns {svg, empty}. */
 export function renderChart(spec, ds, rows, opts = {}) {
   const W = opts.width || 620;
-  const H = opts.height || 220;
+  let H = opts.height || 220;
   const s = { locale: opts.locale || 'en', otherLabel: opts.otherLabel, ...spec };
+  // a horizontal bar chart is as tall as its rows, so the visual hugs its bars
+  if (s.type === 'hbar') {
+    const a = aggregateRows(rows, ds, s);
+    const n = a && a.list.length ? Math.min(a.list.length, (s.limit || 8) + 1) : 6;
+    H = 12 + n * 30;
+  }
   let inner = null;
   if (s.type === 'bar') inner = renderBar(rows, ds, s, W, H);
   else if (s.type === 'hbar') inner = renderHBar(rows, ds, s, W, H);

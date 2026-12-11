@@ -178,6 +178,7 @@ a{color:var(--accent);text-decoration:none}
 .kpiDelta span{color:var(--ink2);font-weight:400}
 
 /* charts */
+.rankGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:8px;align-items:start}
 .chartGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px}
 .chartCard{padding:10px 12px 6px}
 .chartHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
