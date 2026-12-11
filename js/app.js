@@ -903,7 +903,6 @@ function headerBarHtml() {
     <div class="dhLeft">
       <div class="dhTitleRow">
         <h1 class="dhTitle">${esc(state.title || ds.name || 'Dashboard')}</h1>
-        <button class="linkBtn narrowOnly" data-act="change-file">${esc(t('changeFile'))}</button>
       </div>
       <div class="dhMeta">
         <span class="dhChip">${num(ds.rowCount)} ${esc(t('rows'))}</span>
