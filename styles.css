@@ -67,6 +67,8 @@ button.btn,.btn{
 .msg{border-radius:11px;padding:10px 12px;font-size:13.5px;margin:8px 0;border:1px solid transparent}
 .msg.ok{background:rgba(52,211,153,.09);border-color:rgba(52,211,153,.3);color:#a7f3d0}
 .msg.bad{background:rgba(248,113,113,.09);border-color:rgba(248,113,113,.32);color:#fecaca}
+.msg.warn{background:rgba(251,191,36,.09);border-color:rgba(251,191,36,.3);color:#fde68a}
+.shareBox.alt{border-color:rgba(251,191,36,.32)}
 
 /* drop zone */
 .drop{border:1.5px dashed #2b3d4f;background:linear-gradient(180deg,rgba(19,27,36,.9),rgba(15,21,29,.9))}

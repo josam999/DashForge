@@ -120,6 +120,22 @@ const T = {
   unpublished: { ar: 'مش منشور', en: 'Not published' },
   viewOnlyBannerTitle: { ar: 'ده لينك مشاركة', en: 'This is a shared link' },
   deleteFailed: { ar: 'المسح مافيش', en: 'Delete failed' },
+  selfLink: { ar: 'لينك احتياطي من غير سيرفر', en: 'Backup link, no server' },
+  selfLinkShort: { ar: 'لينك مستقل', en: 'Self-contained link' },
+  selfLinkNote: {
+    ar: 'ده لينك مستقل: البيانات كلها جوه اللينك نفسه بعد الـ #، فبيفتح حتى لو خدمة اللينكات واقعة. عيبه إنه طويل ومش بيتقصّر، والحد الأقصى حوالي 20 كيلوبايت مضغوط.',
+    en: 'This link carries the whole dashboard inside itself after the #, so it opens even if the link service is down. The catch: it is long, cannot be shortened, and the limit is about 20 KB compressed.',
+  },
+  selfLinkTooBig: {
+    ar: 'البيانات كبيرة على لينك مستقل (الحد ~20 كيلوبايت مضغوط). اللينك القصير من الخدمة هو الحل هنا.',
+    en: 'This data is too big for a self-contained link (limit ~20 KB compressed). The short link from the service is the way here.',
+  },
+  selfLinkMade: { ar: 'اللينك الاحتياطي جاهز', en: 'Your backup link is ready' },
+  workerDown: {
+    ar: 'خدمة اللينك القصير مش راضية، فعملتلك لينك احتياطي مستقل بدالها.',
+    en: 'The short-link service did not answer, so here is a self-contained backup link instead.',
+  },
+  sharedFromLink: { ar: 'البيانات جوه اللينك نفسه', en: 'Data is inside the link itself' },
 };
 
 function t(key) {
@@ -146,6 +162,8 @@ const state = {
   busy: false,
   viewerError: '',
   reading: false,
+  selfLink: null,
+  inline: false,
 };
 
 function readPublished() {
@@ -319,6 +337,7 @@ function useDataset(ds, fileName) {
   state.charts = s.charts;
   state.kpis = s.kpis;
   state.share = null;
+  state.selfLink = null;
   state.notice = null;
   rememberSession();
   render();
@@ -410,6 +429,45 @@ async function gunzipBase64(b64) {
   return await new Response(stream).text();
 }
 
+const MAX_FRAG = 30000;
+
+function bytesToB64url(bytes) {
+  let s = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function b64urlToBytes(str) {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function gunzipBytes(bytes) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('no DecompressionStream');
+  const ds = new DecompressionStream('gzip');
+  const stream = new Blob([bytes]).stream().pipeThrough(ds);
+  return await new Response(stream).text();
+}
+
+/** The whole dashboard inside the URL fragment: no server involved at all. */
+async function selfContainedUrl() {
+  const json = JSON.stringify(publishPayload());
+  const raw = new TextEncoder().encode(json);
+  const gz = await gzipBytes(raw);
+  const bytes = gz || raw;
+  const frag = `#d=${gz ? 'g' : 'r'}${bytesToB64url(bytes)}`;
+  if (frag.length > MAX_FRAG) {
+    const err = new Error('too_big');
+    err.size = bytes.length;
+    throw err;
+  }
+  return { url: location.origin + location.pathname + frag, bytes: bytes.length };
+}
+
 function publishPayload() {
   const ds = state.ds;
   return {
@@ -464,9 +522,31 @@ async function publish() {
     render();
   } catch (err) {
     state.busy = false;
-    state.notice = { type: 'bad', text: `${t('errPublish')}: ${String(err.message || err)}` };
+    const reason = String(err.message || err);
+    try {
+      const made = await selfContainedUrl();
+      state.selfLink = { url: made.url, bytes: made.bytes, auto: true };
+      state.notice = { type: 'warn', text: `${t('workerDown')} (${reason})` };
+    } catch (err2) {
+      state.notice = {
+        type: 'bad',
+        text: err2.message === 'too_big' ? t('selfLinkTooBig') : `${t('errPublish')}: ${reason}`,
+      };
+    }
     render();
   }
+}
+
+async function makeSelfLink() {
+  if (!state.ds) return;
+  try {
+    const made = await selfContainedUrl();
+    state.selfLink = { url: made.url, bytes: made.bytes, auto: false };
+    state.notice = { type: 'ok', text: t('selfLinkMade') };
+  } catch (err) {
+    state.notice = { type: 'bad', text: err.message === 'too_big' ? t('selfLinkTooBig') : `${t('errPublish')}: ${err.message}` };
+  }
+  render();
 }
 
 async function deleteShare(entry) {
@@ -507,6 +587,32 @@ async function loadShared(id) {
       rows: p.ds.rows,
       rowCount: p.ds.rowCount || p.ds.rows.length,
       colCount: p.ds.columns.length,
+    };
+    state.charts = p.charts || [];
+    state.kpis = p.kpis || [];
+    state.title = p.title || '';
+    state.fileName = p.ds.name || '';
+    if (p.lang && p.lang !== state.lang) setLang(p.lang, false);
+    state.filters = { cat: {}, date: {}, num: {}, q: '' };
+    render();
+  } catch (err) {
+    state.viewerError = String(err.message || err);
+    render();
+  }
+}
+
+async function loadInline(kind, data) {
+  state.mode = 'viewer';
+  state.inline = true;
+  state.viewerError = '';
+  render();
+  try {
+    const bytes = b64urlToBytes(data);
+    const text = kind === 'g' ? await gunzipBytes(bytes) : new TextDecoder().decode(bytes);
+    const p = JSON.parse(text);
+    state.ds = {
+      name: p.ds.name, sheet: p.ds.sheet, columns: p.ds.columns, rows: p.ds.rows,
+      rowCount: p.ds.rowCount || p.ds.rows.length, colCount: p.ds.columns.length,
     };
     state.charts = p.charts || [];
     state.kpis = p.kpis || [];
@@ -760,6 +866,19 @@ function shareResultHtml() {
   </section>`;
 }
 
+function selfLinkHtml() {
+  if (!state.selfLink) return '';
+  return `<section class="panel shareBox alt">
+    <div class="hrow"><h2>${esc(t('selfLinkShort'))}</h2><span class="badge on">${esc(state.lang === 'ar' ? 'مفيش سيرفر' : 'no server')}</span></div>
+    <div class="linkRow">
+      <input class="link" dir="ltr" readonly value="${esc(state.selfLink.url)}" id="selfUrl">
+      <button class="btn primary" data-act="copy" data-url="${esc(state.selfLink.url)}">${esc(t('copy'))}</button>
+    </div>
+    <p class="meta">${esc(t('selfLinkNote'))} · ${esc(num(Math.round(state.selfLink.bytes / 1024 * 10) / 10))} KB</p>
+    <div class="row"><a class="btn" href="${esc(state.selfLink.url)}" target="_blank" rel="noopener">${esc(t('open'))}</a></div>
+  </section>`;
+}
+
 function dashboardHtml() {
   const rows = filteredRows();
   const total = state.ds.rowCount;
@@ -771,12 +890,14 @@ function dashboardHtml() {
     </div>
     <div class="row">
       <button class="btn primary big" data-act="publish" ${state.busy ? 'disabled' : ''}>${esc(state.busy ? t('publishing') : t('publish'))}</button>
+      <button class="btn big" data-act="self-link">${esc(t('selfLink'))}</button>
       <button class="btn big" data-act="add-chart">${esc(t('addChart'))}</button>
       <button class="btn ghost" data-act="change-file">${esc(t('changeFile'))}</button>
     </div>
   </section>
   ${noticeHtml()}
   ${shareResultHtml()}
+  ${selfLinkHtml()}
   ${previewHtml()}
   ${filtersHtml()}
   <div class="row showingRow"><span class="meta">${esc(t('showing'))} ${rows.length.toLocaleString(nfLocale())} ${esc(t('ofRows'))} ${total.toLocaleString(nfLocale())}</span></div>
@@ -795,8 +916,8 @@ function viewerHtml() {
   const rows = filteredRows();
   return `
   <section class="viewerBanner">
-    <strong>${esc(t('viewOnlyBannerTitle'))}</strong>
-    <span>${esc(t('readOnlyNote'))}</span>
+    <strong>${esc(t('viewOnlyBannerTitle'))}${state.inline ? ` · ${esc(t('sharedFromLink'))}` : ''}</strong>
+    <span>${esc(state.inline ? t('selfLinkNote') : t('readOnlyNote'))}</span>
   </section>
   <section class="panel topbar">
     <div class="titleRow"><h2 class="viewTitle">${esc(state.title)}</h2></div>
@@ -971,6 +1092,7 @@ function bind() {
       rememberSession(); render(); return;
     }
     if (act === 'publish') { publish(); return; }
+    if (act === 'self-link') { makeSelfLink(); return; }
     if (act === 'copy') {
       const url = el.dataset.url;
       const done = () => { const old = el.textContent; el.textContent = t('copied'); el.classList.add('done'); setTimeout(() => { el.textContent = old; el.classList.remove('done'); }, 1600); };
@@ -1083,7 +1205,9 @@ function boot() {
 
   const hash = location.hash || '';
   const m = hash.match(/^#v=([A-Za-z0-9_-]+)/);
+  const d = hash.match(/^#d=([gr])([A-Za-z0-9_-]+)/);
   if (m) { loadShared(m[1]); }
+  else if (d) { loadInline(d[1], d[2]); }
   else render();
 
   if ('serviceWorker' in navigator) {
