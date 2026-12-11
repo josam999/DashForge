@@ -13,6 +13,8 @@ const path = require('node:path');
 const PORT = process.env.PORT || 8080;
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_DOCS = 400;
+const PUBLISH_PER_HOUR = 12;
+const PUBLISH_PER_DAY = 40;
 const FILE = path.join(__dirname, 'data', 'dashboards.json');
 const ALLOWED = new Set([
   'https://josam999.github.io',
@@ -21,6 +23,27 @@ const ALLOWED = new Set([
   'http://127.0.0.1:8080',
   'http://127.0.0.1:8099',
 ]);
+
+/* Per-address publish budget, kept in memory: this service is one process, and
+   the counter is only ever a safety net, never a record of who published. */
+const budget = new Map();
+function takeBudget(ip) {
+  const now = Date.now();
+  const hour = Math.floor(now / 3600000);
+  const day = Math.floor(now / 86400000);
+  const entry = budget.get(ip) || { hour, day, h: 0, d: 0 };
+  if (entry.hour !== hour) { entry.hour = hour; entry.h = 0; }
+  if (entry.day !== day) { entry.day = day; entry.d = 0; }
+  entry.h++;
+  entry.d++;
+  budget.set(ip, entry);
+  if (budget.size > 5000) {
+    for (const [k, v] of budget) { if (v.day !== day) budget.delete(k); }
+  }
+  if (entry.h > PUBLISH_PER_HOUR) return { ok: false, retryAfter: 3600 };
+  if (entry.d > PUBLISH_PER_DAY) return { ok: false, retryAfter: 86400 };
+  return { ok: true };
+}
 
 let pool = null;
 if (process.env.DATABASE_URL) {
@@ -98,13 +121,22 @@ function cors(origin) {
     vary: 'origin',
   };
 }
-function send(res, status, body, origin, type = 'application/json; charset=utf-8') {
+function send(res, status, body, origin, extra = {}) {
   const payload = typeof body === 'string' ? body : JSON.stringify(body);
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...cors(origin) });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra, ...cors(origin) });
   res.end(payload);
 }
-const newId = () => crypto.randomBytes(6).toString('hex').slice(0, 10);
+// 12 hex characters: about 48 bits, not enumerable
+const newId = () => crypto.randomBytes(6).toString('hex');
 const newKey = () => crypto.randomBytes(24).toString('hex');
+
+/** Constant-time compare, so a wrong edit key cannot be guessed by timing. */
+function sameKey(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return crypto.timingSafeEqual(x, y);
+}
 
 function bodyOf(req) {
   return new Promise((resolve, reject) => {
@@ -132,14 +164,23 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/publish' && req.method === 'POST') {
+    const ip = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const left = takeBudget(ip);
+    if (!left.ok) return send(res, 429, { error: 'rate_limited', retry_after: left.retryAfter, per_hour: PUBLISH_PER_HOUR }, origin, { 'retry-after': String(left.retryAfter) });
     try {
       const buf = await bodyOf(req);
       if (!buf.length) return send(res, 400, { error: 'empty_body' }, origin);
-      if ((await count()) >= MAX_DOCS) return send(res, 507, { error: 'storage_full' }, origin);
+      if (buf.length > MAX_BYTES) return send(res, 413, { error: 'too_big', limit: MAX_BYTES }, origin);
+      if ((await count()) >= MAX_DOCS) return send(res, 507, { error: 'storage_full', limit: MAX_DOCS }, origin, { 'retry-after': '3600' });
       const enc = url.searchParams.get('enc') === 'raw' ? 'raw' : 'gzip';
       const id = newId();
       const key = newKey();
-      const meta = { enc, bytes: buf.length, created: Date.now(), title: (url.searchParams.get('title') || '').slice(0, 120) };
+      const meta = {
+        enc,
+        bytes: buf.length,
+        created: Date.now(),
+        title: (url.searchParams.get('title') || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120),
+      };
       await put(id, buf.toString('base64'), key, enc, meta);
       return send(res, 200, { id, key, url: `https://josam999.github.io/DashForge/#v=${id}`, bytes: buf.length, host: 'reverhost' }, origin);
     } catch (e) {
@@ -153,13 +194,13 @@ const server = http.createServer(async (req, res) => {
     if (!row) return send(res, 404, { error: 'not_found' }, origin);
     let meta = row.meta;
     if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch { meta = {}; } }
-    return send(res, 200, { enc: row.enc || (meta && meta.enc) || 'gzip', payload: row.payload, meta });
+    return send(res, 200, { enc: row.enc || (meta && meta.enc) || 'gzip', payload: row.payload, meta }, origin);
   }
   if (m && req.method === 'DELETE') {
     const given = req.headers['x-edit-key'] || '';
     const stored = await keyOf(m[1]);
     if (!stored) return send(res, 404, { error: 'not_found' }, origin);
-    if (given !== stored) return send(res, 403, { error: 'wrong_key' }, origin);
+    if (!sameKey(String(given), String(stored))) return send(res, 403, { error: 'wrong_key' }, origin);
     await del(m[1]);
     return send(res, 200, { deleted: true, id: m[1] }, origin);
   }
