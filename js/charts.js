@@ -159,6 +159,8 @@ function niceTicks(max, count = 4) {
   const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
   const ticks = [];
   for (let v = 0; v <= max + step * 0.001; v += step) ticks.push(v);
+  // the axis has to reach the biggest value, or marks draw above the plot
+  if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
   return ticks;
 }
 

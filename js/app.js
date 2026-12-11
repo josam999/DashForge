@@ -881,7 +881,7 @@ function fmtCell(col, v) {
 
 /* ---------- Power BI style visual header ---------- */
 
-const SVG_FOCUS = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4"/></svg>';
+const SVG_FOCUS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2H14v4.5M6.5 14H2V9.5M14 2l-4.6 4.6M2 14l4.6-4.6"/></svg>';
 const SVG_MORE = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>';
 
 function visualHead(title, sub, opts = {}) {
