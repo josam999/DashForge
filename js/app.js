@@ -4,7 +4,7 @@ import { readFile } from './parse.js';
 import { renderChart, kpiValue, fmtNum, PALETTE } from './charts.js';
 
 /* Set to the Worker that stores published dashboards. */
-export const API_BASE = 'https://dashforge-api.workers.dev';
+export const API_BASE = 'https://dashforge-api.josami0001.workers.dev';
 
 const LS = {
   lang: 'df.lang',
