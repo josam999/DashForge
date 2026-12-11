@@ -5,10 +5,10 @@
 const AR = {
   strongest: (dim, best, bestVal, bestShare, worst, worstVal) =>
     `أقوى ${dim}: ${best} بـ ${bestVal} (${bestShare}% من الإجمالي)، وأضعفها ${worst} بـ ${worstVal}.`,
-  product: (best, bestVal, worst, worstVal) =>
-    `أفضل منتج: ${best} بـ ${bestVal}، وأقل منتج: ${worst} بـ ${worstVal}.`,
-  rep: (best, bestVal, worst, worstVal) =>
-    `أحسن مندوب: ${best} بـ ${bestVal}، وأقل واحد: ${worst} بـ ${worstVal}.`,
+  product: (dim, best, bestVal, worst, worstVal) =>
+    `أفضل ${dim}: ${best} بـ ${bestVal}، وأقل ${dim}: ${worst} بـ ${worstVal}.`,
+  rep: (dim, best, bestVal, worst, worstVal) =>
+    `أحسن ${dim}: ${best} بـ ${bestVal}، وأقل ${dim}: ${worst} بـ ${worstVal}.`,
   trendUp: (measure, rate, per, first, last) =>
     `الاتجاه طالع: ${measure} بيزيد بمعدل ${rate} كل ${per}، ومن ${first} لـ ${last} على مدى الفترة.`,
   trendDown: (measure, rate, per, first, last) =>
@@ -30,10 +30,10 @@ const AR = {
 const EN = {
   strongest: (dim, best, bestVal, bestShare, worst, worstVal) =>
     `Strongest ${dim}: ${best} at ${bestVal} (${bestShare}% of the total). Weakest: ${worst} at ${worstVal}.`,
-  product: (best, bestVal, worst, worstVal) =>
-    `Best product: ${best} at ${bestVal}. Weakest: ${worst} at ${worstVal}.`,
-  rep: (best, bestVal, worst, worstVal) =>
-    `Best rep: ${best} at ${bestVal}. Weakest: ${worst} at ${worstVal}.`,
+  product: (dim, best, bestVal, worst, worstVal) =>
+    `Best ${dim}: ${best} at ${bestVal}. Weakest: ${worst} at ${worstVal}.`,
+  rep: (dim, best, bestVal, worst, worstVal) =>
+    `Top ${dim}: ${best} at ${bestVal}. Lowest: ${worst} at ${worstVal}.`,
   trendUp: (measure, rate, per, first, last) =>
     `Trend is up: ${measure} gains about ${rate} per ${per}, from ${first} to ${last} across the period.`,
   trendDown: (measure, rate, per, first, last) =>
@@ -133,6 +133,12 @@ function pickRoles(ds) {
   return { measure, qty, dates, region, product, rep };
 }
 
+/** Column name as the reader should see it (Arabic drops the article). */
+function dimLabel(col, lang) {
+  if (!col || !col.name) return '';
+  return lang === 'ar' ? col.name.replace(/^ال/, '') : col.name;
+}
+
 /** The sentences, in the reader's language. `rows` are the filtered rows. */
 export function buildInsights(ds, rows, lang = 'ar') {
   const L = lang === 'ar' ? AR : EN;
@@ -164,7 +170,7 @@ export function buildInsights(ds, rows, lang = 'ar') {
   if (product && mIdx != null && product.key !== (region && region.key)) {
     const g = groupSum(rows, product.index, mIdx);
     if (g.length >= 2) {
-      out.push({ key: 'product', text: L.product(String(g[0][0]), fmt(g[0][1], lang, unit), String(g[g.length - 1][0]), fmt(g[g.length - 1][1], lang, unit)) });
+      out.push({ key: 'product', text: L.product(dimLabel(product, lang), String(g[0][0]), fmt(g[0][1], lang, unit), String(g[g.length - 1][0]), fmt(g[g.length - 1][1], lang, unit)) });
     }
   }
 
@@ -172,7 +178,7 @@ export function buildInsights(ds, rows, lang = 'ar') {
   if (rep && mIdx != null && rep.key !== (region && region.key) && rep.key !== (product && product.key)) {
     const g = groupSum(rows, rep.index, mIdx);
     if (g.length >= 2) {
-      out.push({ key: 'rep', text: L.rep(String(g[0][0]), fmt(g[0][1], lang, unit), String(g[g.length - 1][0]), fmt(g[g.length - 1][1], lang, unit)) });
+      out.push({ key: 'rep', text: L.rep(dimLabel(rep, lang), String(g[0][0]), fmt(g[0][1], lang, unit), String(g[g.length - 1][0]), fmt(g[g.length - 1][1], lang, unit)) });
     }
   }
 

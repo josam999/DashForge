@@ -12,6 +12,13 @@ export const HOSTS = [
 ].filter((h) => h.base);
 export const API_BASE = HOSTS[0].base;
 
+/** Localized name of the service that answered (worker / backup). */
+function hostLabel(name) {
+  const h = HOSTS.find((x) => x.name === name);
+  if (!h) return name || '';
+  return (h.label && (h.label[state.lang] || h.label.en)) || name;
+}
+
 const LS = {
   lang: 'df.lang',
   published: 'df.published',
