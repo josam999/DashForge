@@ -296,7 +296,13 @@ td.samp{color:var(--dim);font-size:11.5px;max-width:240px;overflow:hidden;text-o
 .dhTitleRow{display:flex;align-items:center;gap:10px;justify-content:space-between}
 @media(max-width:520px){
   .narrowOnly{display:inline-flex}
-  .wideOnly{display:none}
+  .wideOnly,.btn.wideOnly{display:none!important}
+  .dhTitleRow{flex-wrap:nowrap;gap:8px}
+  .dhTitleRow .linkBtn{flex:0 0 auto;font-size:12px;white-space:nowrap}
+  .dhTitle{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dashBody{display:flex;flex-direction:column}
+  .rail{order:2}
+  .dashMain{order:1}
   .msg{font-size:12px;padding:8px 10px;margin:8px 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
   .railGroup{padding:8px 0}
   .railHead{margin-bottom:6px}
