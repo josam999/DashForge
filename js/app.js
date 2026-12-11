@@ -8,7 +8,7 @@ import { buildInsights } from './insights.js';
    The first is the Cloudflare Worker, the second is the Reverhost backup service. */
 export const HOSTS = [
   { name: 'worker', label: { ar: 'الخدمة الأساسية', en: 'main service' }, base: 'https://dashforge-api.josami0001.workers.dev' },
-  { name: 'backup', label: { ar: 'الخدمة الاحتياطية', en: 'backup service' }, base: 'https://dashforge-backup.easyhost.fun' },
+  { name: 'backup', label: { ar: 'الخدمة الاحتياطية', en: 'backup service' }, base: 'https://dashforge-backup-cd397311.easyhost.fun' },
 ].filter((h) => h.base);
 export const API_BASE = HOSTS[0].base;
 
