@@ -33,7 +33,7 @@ body{
 h1,h2,h3{font-weight:600;margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent);text-decoration:none}
-.wrap{max-width:1440px;margin:0 auto;padding:8px 8px 72px}
+.wrap{max-width:1440px;margin:0 auto;padding:8px 8px 52px}
 .center{display:flex;align-items:center}
 .muted{color:var(--ink2)}
 .num{font-variant-numeric:tabular-nums}
@@ -116,7 +116,7 @@ a{color:var(--accent);text-decoration:none}
   background:var(--card);font-size:12px;
 }
 .slicerSearch input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
-.slicerList{max-height:196px;overflow:auto;margin-top:6px;border-top:1px solid var(--line2)}
+.slicerList{max-height:150px;overflow:auto;margin-top:6px;border-top:1px solid var(--line2)}
 .slicerItem{
   display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 2px;
   font-size:12.5px;color:var(--ink);cursor:pointer;border-radius:3px;
