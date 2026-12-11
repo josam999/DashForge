@@ -1,6 +1,6 @@
 /* DashForge — app shell: upload, build the dashboard, publish, and the read-only view. */
 
-import { readFile } from './parse.js';
+import { readFile, columnRoles } from './parse.js';
 import { renderChart, kpiValue, fmtNum, PALETTE } from './charts.js';
 import { buildInsights } from './insights.js';
 
@@ -181,6 +181,15 @@ const T = {
   pageOf: { ar: 'صفحة {a} من {b}', en: 'page {a} of {b}' },
   customCharts: { ar: 'رسوم إضافية', en: 'Extra charts' },
   loadingHint: { ar: 'بيتجهّز…', en: 'getting it ready…' },
+  moreValues: { ar: 'وفيه {n} كمان — ابحث فوق عشان توصلهم', en: '{n} more — search above to reach them' },
+  noMatch: { ar: 'مفيش قيمة بالاسم ده', en: 'No value matches that' },
+  numRange: { ar: 'مدى', en: 'Range' },
+  picksNote: { ar: 'الملف فيه {total} عمود، والداشبورد بياخد {used} منهم عشان يفضل مقروء.', en: 'This file has {total} columns; the dashboard uses {used} of them to stay readable.' },
+  tableOnly: { ar: 'الملف ده مفيهوش عمود أرقام ولا تواريخ، فمفيش رسم بيقول حاجة حقيقية — الجدول تحت هو أفضل عرض ليه.', en: 'This file has no number or date column, so no chart would say anything true. The table below is the honest view of it.' },
+  errRate: { ar: 'الخدمة رفضت النشر دلوقتي لأن فيه نشر كتير من نفس الاتصال. جرّب تاني بعد شوية، أو استخدم اللينك المستقل تحت.', en: 'The service is refusing publishes from this connection for now (too many at once). Try again in a while, or use the self-contained link below.' },
+  errFull: { ar: 'الخدمة مليانة دلوقتي (حدها 400 داشبورد). اللينك المستقل تحت بيشتغل من غير خدمة.', en: 'The service is full right now (its cap is 400 dashboards). The self-contained link below works without any service.' },
+  partialPeriod: { ar: 'آخر فترة لسه مكمّلة', en: 'last period still filling' },
+  errPayload: { ar: 'اللينك ده فيه بيانات أكبر من اللي الصفحة بتقدر تعرضها.', en: 'This link carries more data than the page can show.' },
 };
 
 function t(key) {
@@ -208,6 +217,7 @@ const state = {
   viewerError: '',
   reading: false,
   selfLink: null,
+  notes: [],
   inline: false,
   hostUsed: null,
   page: 'overview',
@@ -222,6 +232,7 @@ function savePublished() {
 }
 
 const $ = (sel) => document.querySelector(sel);
+const cssEsc = (v) => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(String(v)) : String(v).replace(/["\]]/g, '\\$&'));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const locale = () => (state.lang === 'ar' ? 'ar' : 'en');
 const nfLocale = () => (state.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US');
@@ -298,49 +309,89 @@ function colName(key) {
 
 const looksLikeRate = (name) => /سعر|سعري|نسبة|معدل|متوسط|price|rate|avg|average|unit|percent|خصم|discount/i.test(name || '');
 
+/** What a column is good for comes from its values (see parse.js); the name is only a tiebreaker. */
+const isRateName = (name) => looksLikeRate(name);
+
+function measuresOf(ds) {
+  const nums = ds.columns.filter((c) => c.type === 'number' && c.distinct > 2);
+  const usable = nums.filter((c) => !c.idLike);
+  const base = usable.length ? usable : nums;
+  const full = base.filter((c) => !c.mostlyEmpty);
+  return (full.length ? full : base).slice().sort((a, b) => {
+    const ra = isRateName(a.name) ? 1 : 0, rb = isRateName(b.name) ? 1 : 0;
+    if (ra !== rb) return ra - rb;
+    return (b.sum || 0) - (a.sum || 0);
+  });
+}
+function datesOf(ds) {
+  return ds.columns.filter((c) => c.role === 'date').sort((a, b) => b.distinct - a.distinct);
+}
+function categoriesOf(ds) {
+  return ds.columns.filter((c) => c.role === 'category').sort((a, b) => a.distinct - b.distinct);
+}
+function highCardOf(ds) {
+  return ds.columns.filter((c) => c.role === 'highcard').sort((a, b) => a.distinct - b.distinct);
+}
+
+/** The visuals proposed for a file, chosen from the shape that was found. */
 function suggest(ds) {
   const charts = [];
   const kpis = [];
-  const nums = ds.columns.filter((c) => c.type === 'number' && c.distinct > 2);
-  const dates = ds.columns.filter((c) => c.type === 'date' && c.distinct > 1).sort((a, b) => b.distinct - a.distinct);
-  const cats = ds.columns.filter((c) => c.type === 'text' && c.distinct > 1 && c.distinct <= 40).sort((a, b) => a.distinct - b.distinct);
-
-  const totals = nums.filter((c) => !looksLikeRate(c.name));
-  const rates = nums.filter((c) => looksLikeRate(c.name));
-  const measures = totals.concat(rates);
+  const notes = [];
+  const measures = measuresOf(ds);
+  const dates = datesOf(ds);
+  const cats = categoriesOf(ds);
+  const highs = highCardOf(ds);
+  const dimForBars = cats[0] || highs[0] || null;
 
   for (const c of measures.slice(0, 3)) {
-    kpis.push({ id: uid(), type: 'kpi', measure: c.key, agg: looksLikeRate(c.name) ? 'avg' : 'sum', title: c.name });
+    kpis.push({ id: uid(), type: 'kpi', measure: c.key, agg: isRateName(c.name) ? 'avg' : 'sum', title: c.name });
   }
   if (!kpis.length) kpis.push({ id: uid(), type: 'kpi', measure: null, agg: 'count', title: t('rowsCount') });
 
-  const m = measures[0];
-  const usedDims = new Set();
+  if (dates.length) {
+    const d = dates[0];
+    if (measures.length) {
+      const m = measures[0];
+      charts.push({ id: uid(), type: 'line', dim: d.key, measure: m.key, agg: 'sum', title: `${m.name} · ${d.name}` });
+    } else {
+      charts.push({ id: uid(), type: 'line', dim: d.key, measure: null, agg: 'count', title: `${t('rowsCount')} · ${d.name}` });
+      notes.push('time-count');
+    }
+  }
 
-  if (dates.length && m) {
-    charts.push({ id: uid(), type: 'line', dim: dates[0].key, measure: m.key, agg: 'sum', title: `${m.name} · ${dates[0].name}` });
-    usedDims.add(dates[0].key);
+  if (dimForBars) {
+    const m = measures[0] || null;
+    charts.push({
+      id: uid(), type: 'hbar', dim: dimForBars.key, measure: m ? m.key : null,
+      agg: m ? 'sum' : 'count', limit: 10, sort: 'desc', others: true,
+      title: m ? `${m.name} · ${dimForBars.name}` : dimForBars.name,
+    });
   }
-  const catBar = cats[0];
-  if (catBar && m) {
-    charts.push({ id: uid(), type: 'hbar', dim: catBar.key, measure: m.key, agg: 'sum', limit: 10, sort: 'desc', title: `${m.name} · ${catBar.name}` });
-    usedDims.add(catBar.key);
+
+  const donut = cats.find((c) => c.distinct <= 7 && c.key !== (dimForBars && dimForBars.key));
+  if (donut) {
+    const m = measures[0] || null;
+    charts.push({ id: uid(), type: 'pie', dim: donut.key, measure: m ? m.key : null, agg: m ? 'sum' : 'count', title: m ? `${m.name} · ${donut.name}` : donut.name });
   }
-  const catPie = cats.find((c) => c.distinct <= 7 && !usedDims.has(c.key));
-  if (catPie && m) {
-    charts.push({ id: uid(), type: 'pie', dim: catPie.key, measure: m.key, agg: 'sum', title: `${m.name} · ${catPie.name}` });
-    usedDims.add(catPie.key);
+
+  const histCol = measures[0] || null;
+  if (histCol) charts.push({ id: uid(), type: 'hist', measure: histCol.key, title: histCol.name });
+
+  if (measures.length >= 2) {
+    const x = measures[0], y = measures[1];
+    charts.push({ id: uid(), type: 'scatter', dim: x.key, measure: y.key, title: `${x.name} / ${y.name}` });
   }
-  if (m && !dates.length) charts.push({ id: uid(), type: 'hist', measure: m.key, title: m.name });
-  if (catBar && !m) {
-    charts.push({ id: uid(), type: 'bar', dim: catBar.key, measure: null, agg: 'count', limit: 10, sort: 'desc', title: catBar.name });
-    usedDims.add(catBar.key);
+
+  if (ds.columns.length > 8) {
+    const shown = new Set();
+    for (const c of charts) { if (c.dim) shown.add(c.dim); if (c.measure) shown.add(c.measure); }
+    for (const k of kpis) if (k.measure) shown.add(k.measure);
+    notes.push('subset:' + shown.size + ':' + ds.columns.length);
   }
-  if (nums.length >= 2 && m) {
-    const y = nums.find((c) => c.key !== m.key);
-    if (y) charts.push({ id: uid(), type: 'scatter', dim: m.key, measure: y.key, title: `${m.name} / ${y.name}` });
-  }
-  return { charts: charts.slice(0, 5), kpis: kpis.slice(0, 3) };
+  if (!charts.length) notes.push('table-only');
+
+  return { charts: charts.slice(0, 6), kpis: kpis.slice(0, 3), notes };
 }
 
 let uidCounter = 0;
@@ -391,6 +442,9 @@ function useDataset(ds, fileName) {
   state.share = null;
   state.selfLink = null;
   state.notice = null;
+  state.notes = s.notes || [];
+  state.page = 'overview';
+  state.table = { page: 0, size: state.table.size, sort: { key: null, dir: 'desc' } };
   rememberSession();
   render();
 }
@@ -553,7 +607,10 @@ async function publish() {
         });
         if (!res.ok) {
           const info = await res.json().catch(() => ({}));
-          throw new Error(info.error || `HTTP ${res.status}`);
+          const why = info.error || `HTTP ${res.status}`;
+          // a rate limit or a full store will answer the same on the other host: stop asking
+          if (why === 'rate_limited' || why === 'storage_full') { lastErr = new Error(why); break; }
+          throw new Error(why);
         }
         out = await res.json();
         usedHost = host;
@@ -575,14 +632,15 @@ async function publish() {
   } catch (err) {
     state.busy = false;
     const reason = String(err.message || err);
+    const why = reason === 'rate_limited' ? t('errRate') : reason === 'storage_full' ? t('errFull') : `${t('workerDown')} (${reason})`;
     try {
       const made = await selfContainedUrl();
       state.selfLink = { url: made.url, bytes: made.bytes, auto: true };
-      state.notice = { type: 'warn', text: `${t('workerDown')} (${reason})` };
+      state.notice = { type: 'warn', text: why };
     } catch (err2) {
       state.notice = {
         type: 'bad',
-        text: err2.message === 'too_big' ? t('selfLinkTooBig') : `${t('errPublish')}: ${reason}`,
+        text: err2.message === 'too_big' ? `${t('selfLinkTooBig')} ${why}` : `${t('errPublish')}: ${why}`,
       };
     }
     render();
@@ -648,17 +706,25 @@ async function loadShared(id) {
     else text = atob(wrap.payload);
     const p = JSON.parse(text);
     state.ds = hydrateDataset(p.ds);
-    state.charts = p.charts || [];
-    state.kpis = p.kpis || [];
-    state.title = p.title || '';
-    state.fileName = p.ds.name || '';
-    if (p.lang && p.lang !== state.lang) setLang(p.lang, false);
+    state.charts = sanitizeCharts(p.charts, state.ds.columns);
+    state.kpis = sanitizeKpis(p.kpis, state.ds.columns);
+    state.title = safeText(p.title, 200);
+    state.fileName = state.ds.name;
+    if ((p.lang === 'ar' || p.lang === 'en') && p.lang !== state.lang) setLang(p.lang, false);
     state.filters = { cat: {}, date: {}, num: {}, q: '' };
+    state.table = { page: 0, size: state.table.size, sort: { key: null, dir: 'desc' } };
     render();
   } catch (err) {
-    state.viewerError = String(err.message || err);
+    state.viewerError = viewerErrorText(err);
     render();
   }
+}
+
+/** The message a broken shared link gets, in the reader's language. */
+function viewerErrorText(err) {
+  const m = String((err && err.message) || err);
+  if (m === 'payload_too_big' || m === 'bad_payload') return t('errPayload');
+  return m;
 }
 
 async function loadInline(kind, data) {
@@ -671,30 +737,123 @@ async function loadInline(kind, data) {
     const text = kind === 'g' ? await gunzipBytes(bytes) : new TextDecoder().decode(bytes);
     const p = JSON.parse(text);
     state.ds = hydrateDataset(p.ds);
-    state.charts = p.charts || [];
-    state.kpis = p.kpis || [];
-    state.title = p.title || '';
-    state.fileName = p.ds.name || '';
-    if (p.lang && p.lang !== state.lang) setLang(p.lang, false);
+    state.charts = sanitizeCharts(p.charts, state.ds.columns);
+    state.kpis = sanitizeKpis(p.kpis, state.ds.columns);
+    state.title = safeText(p.title, 200);
+    state.fileName = state.ds.name;
+    if ((p.lang === 'ar' || p.lang === 'en') && p.lang !== state.lang) setLang(p.lang, false);
     state.filters = { cat: {}, date: {}, num: {}, q: '' };
+    state.table = { page: 0, size: state.table.size, sort: { key: null, dir: 'desc' } };
     render();
   } catch (err) {
-    state.viewerError = String(err.message || err);
+    state.viewerError = viewerErrorText(err);
     render();
   }
 }
 
-/** Fill in the column facts a shared payload may be missing. */
+/* ---------- reading a shared payload: it is untrusted data ---------- */
+
+const CHART_TYPES = new Set(['bar', 'hbar', 'line', 'area', 'pie', 'hist', 'scatter', 'kpi']);
+const AGG_KINDS = new Set(['sum', 'avg', 'count', 'min', 'max']);
+const COL_TYPES = new Set(['number', 'date', 'text']);
+const KEY_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const MAX_SHARED_COLS = 200;
+const MAX_CELL_CHARS = 2000;
+
+const safeText = (v, max = 300) => (v == null ? '' : String(v).slice(0, max));
+const safeNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** Columns from a shared link: keys, types and names are all just data. */
+function sanitizeColumns(raw) {
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < raw.length && out.length < MAX_SHARED_COLS; i++) {
+    const c = raw[i] && typeof raw[i] === 'object' ? raw[i] : {};
+    let key = typeof c.key === 'string' && KEY_RE.test(c.key) ? c.key : 'c' + out.length;
+    while (seen.has(key)) key = key + '_';
+    seen.add(key);
+    out.push({
+      key,
+      index: out.length,
+      name: safeText(c.name, 200) || 'column ' + (out.length + 1),
+      type: COL_TYPES.has(c.type) ? c.type : 'text',
+      unit: c.unit === '%' ? '%' : '',
+      samples: Array.isArray(c.samples) ? c.samples.slice(0, 5).map((x) => safeText(x, 120)) : [],
+      distinct: 0,
+      missing: 0,
+    });
+  }
+  return out;
+}
+
+function sanitizeCharts(list, columns) {
+  const keys = new Set(columns.map((c) => c.key));
+  const out = [];
+  const seen = new Set();
+  if (!Array.isArray(list)) return out;
+  for (const raw of list.slice(0, 24)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const type = CHART_TYPES.has(raw.type) ? raw.type : 'bar';
+    let id = typeof raw.id === 'string' && KEY_RE.test(raw.id) ? raw.id : 'ch' + out.length;
+    while (seen.has(id)) id = id + '_';
+    seen.add(id);
+    const dim = keys.has(raw.dim) ? raw.dim : null;
+    const measure = keys.has(raw.measure) ? raw.measure : null;
+    if (type === 'hist' && !measure) continue;
+    if (!dim && type !== 'hist' && type !== 'kpi') continue;
+    out.push({
+      id, type, dim, measure,
+      agg: AGG_KINDS.has(raw.agg) ? raw.agg : (measure ? 'sum' : 'count'),
+      limit: Math.min(30, Math.max(3, Math.round(safeNum(raw.limit) || 10))),
+      sort: raw.sort === 'asc' || raw.sort === 'label' ? raw.sort : 'desc',
+      title: safeText(raw.title, 120),
+    });
+  }
+  return out;
+}
+
+function sanitizeKpis(list, columns) {
+  const keys = new Set(columns.map((c) => c.key));
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  for (const raw of list.slice(0, 6)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const measure = keys.has(raw.measure) ? raw.measure : null;
+    out.push({
+      id: 'k' + out.length, type: 'kpi', measure,
+      agg: AGG_KINDS.has(raw.agg) ? raw.agg : (measure ? 'sum' : 'count'),
+      title: safeText(raw.title, 120),
+    });
+  }
+  return out;
+}
+
+/** Turns a shared payload into a dataset, keeping only what the page can render. */
 function hydrateDataset(ds) {
-  const rows = ds.rows || [];
-  const columns = (ds.columns || []).map((c, i) => ({ ...c, index: i }));
+  if (!ds || typeof ds !== 'object') throw new Error('bad_payload');
+  const rawRows = Array.isArray(ds.rows) ? ds.rows : [];
+  if (rawRows.length > MAX_ROWS + 5) throw new Error('payload_too_big');
+  const columns = sanitizeColumns(Array.isArray(ds.columns) ? ds.columns : []);
+  if (!columns.length) throw new Error('bad_payload');
+  const width = columns.length;
+  const rows = new Array(rawRows.length);
+  for (let i = 0; i < rawRows.length; i++) {
+    const src = Array.isArray(rawRows[i]) ? rawRows[i] : [];
+    const row = new Array(width);
+    for (let j = 0; j < width; j++) {
+      const v = src[j];
+      row[j] = typeof v === 'number' && Number.isFinite(v) ? v : v == null ? null : String(v).slice(0, MAX_CELL_CHARS);
+    }
+    rows[i] = row;
+  }
   for (const c of columns) {
     const seen = new Set();
-    let min = Infinity, max = -Infinity, sum = 0, n = 0, missing = 0;
+    let min = Infinity, max = -Infinity, sum = 0, n = 0, missing = 0, ints = 0;
     for (const r of rows) {
       const v = r[c.index];
       if (v == null) { missing++; continue; }
       seen.add(v);
+      if (c.type === 'number' && Number.isInteger(v)) ints++;
       if (c.type === 'number' || c.type === 'date') {
         if (v < min) min = v;
         if (v > max) max = v;
@@ -703,11 +862,24 @@ function hydrateDataset(ds) {
     }
     c.distinct = seen.size;
     c.missing = missing;
+    c.nonEmpty = rows.length - missing;
+    c.missingRatio = rows.length ? missing / rows.length : 1;
+    c.mostlyEmpty = rows.length > 0 && c.nonEmpty > 0 && c.missingRatio > 0.6;
+    c.allUnique = c.nonEmpty > 0 && seen.size === c.nonEmpty;
+    c.idLike = c.type === 'number' && c.allUnique && ints === c.nonEmpty && c.nonEmpty >= 10;
+    c.boolish = false;
+    c.avgLen = 0;
     if (n) { c.min = min; c.max = max; c.sum = sum; c.count = n; }
   }
+  columnRoles(columns);
   return {
-    name: ds.name, sheet: ds.sheet, columns, rows,
-    rowCount: ds.rowCount || rows.length, colCount: columns.length, dropped: 0,
+    name: safeText(ds.name, 120),
+    sheet: safeText(ds.sheet, 60),
+    columns,
+    rows,
+    rowCount: rows.length,
+    colCount: columns.length,
+    dropped: 0,
   };
 }
 
@@ -813,9 +985,9 @@ function previewHtml() {
         ${ds.columns.map((c) => `
           <tr>
             <td class="cname">${esc(c.name)}</td>
-            <td><span class="pill ${c.type}">${esc(typeName[c.type] || c.type)}</span></td>
-            <td class="num">${c.missing ? c.missing.toLocaleString(nfLocale()) : '—'}</td>
-            <td class="num">${c.distinct}</td>
+            <td><span class="pill ${esc(c.type)}">${esc(typeName[c.type] || c.type)}</span></td>
+            <td class="num">${c.missing ? esc(num(c.missing)) : '—'}</td>
+            <td class="num">${esc(num(c.distinct))}</td>
             <td class="samp">${esc(c.samples.slice(0, 3).join(' · ') || '—')}</td>
           </tr>`).join('')}
         </tbody>
@@ -829,27 +1001,38 @@ function previewHtml() {
 
 /* ========== dashboard rendering, BI layout ========== */
 
-const MEASURE_OK = (c) => c.type === 'number' && c.distinct > 2;
+const MEASURE_OK = (c) => c.type === 'number' && c.distinct > 2 && !c.idLike;
 
 function dateCol() {
-  return state.ds ? state.ds.columns.filter((c) => c.type === 'date' && c.min != null).sort((a, b) => b.distinct - a.distinct)[0] || null : null;
+  if (!state.ds) return null;
+  return state.ds.columns.filter((c) => c.role === 'date' && c.min != null).sort((a, b) => b.distinct - a.distinct)[0] || null;
 }
 
 function primaryMeasure() {
   if (!state.ds) return null;
-  const nums = state.ds.columns.filter(MEASURE_OK);
-  const totals = nums.filter((c) => !looksLikeRate(c.name)).sort((a, b) => (b.sum || 0) - (a.sum || 0));
-  return totals[0] || nums[0] || null;
+  return measuresOf(state.ds)[0] || null;
 }
 
+/** Categories a slicer can hold (small enough to list). */
 function catColumns(max = 6) {
   if (!state.ds) return [];
-  return state.ds.columns.filter((c) => c.type === 'text' && c.distinct > 1 && c.distinct <= 40).slice(0, max);
+  return categoriesOf(state.ds).slice(0, max);
 }
 
+/** Categories a ranked bar chart can hold, including wide ones. */
+function barDims(max = 4) {
+  if (!state.ds) return [];
+  const small = categoriesOf(state.ds);
+  return (small.length ? small : highCardOf(state.ds)).slice(0, max);
+}
+
+const DAY_FMT = new Map();
 function fmtDay(ms) {
+  const loc = state.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
   try {
-    return new Intl.DateTimeFormat(state.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
+    let f = DAY_FMT.get(loc);
+    if (!f) { f = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short', year: 'numeric' }); DAY_FMT.set(loc, f); }
+    return f.format(new Date(ms));
   } catch { return new Date(ms).toISOString().slice(0, 10); }
 }
 
@@ -922,6 +1105,42 @@ function headerBarHtml() {
 
 /* ---------- filter rail ---------- */
 
+/** Every distinct value of a category column, for the slicer and its search. */
+function slicerValues(col) {
+  if (col._vals) return col._vals;
+  const seen = new Set();
+  const out = [];
+  for (const r of state.ds.rows) {
+    const v = r[col.index];
+    if (v == null) continue;
+    const sv = String(v);
+    if (!seen.has(sv)) { seen.add(sv); out.push(sv); }
+  }
+  out.sort((a, b) => a.localeCompare(b, state.lang === 'ar' ? 'ar' : 'en'));
+  col._vals = out;
+  return out;
+}
+
+/** The list inside one slicer. Search reaches every value, not only the first 80. */
+function slicerListHtml(col, sel, needle = '') {
+  const all = slicerValues(col);
+  const q = String(needle || '').trim().toLowerCase();
+  const vals = q ? all.filter((v) => v.toLowerCase().includes(q)) : all;
+  const shown = vals.slice(0, 80);
+  const item = (v) => `<label class="slicerItem">
+          <input type="checkbox" data-act="cat" data-key="${esc(col.key)}" data-val="${esc(v)}" ${sel.includes(v) ? 'checked' : ''}>
+          <span title="${esc(v)}">${esc(v.length > 26 ? v.slice(0, 25) + '…' : v)}</span>
+        </label>`;
+  const rest = vals.length - shown.length;
+  return `<label class="slicerItem selectAll">
+          <input type="checkbox" data-act="cat-all" data-key="${esc(col.key)}" ${sel.length ? '' : 'checked'}>
+          <span>${esc(t('selectAll'))}</span>
+        </label>
+        ${shown.map(item).join('')}
+        ${rest > 0 ? `<div class="slicerEmpty">${esc(t('moreValues').replace('{n}', String(rest)))}</div>` : ''}
+        ${!vals.length ? `<div class="slicerEmpty">${esc(t('noMatch'))}</div>` : ''}`;
+}
+
 function filtersHtml() {
   const ds = state.ds;
   const f = state.filters;
@@ -932,31 +1151,24 @@ function filtersHtml() {
 
   const slicers = cats.map((c) => {
     const sel = f.cat[c.key] || [];
-    const values = [];
-    const seen = new Set();
-    for (const r of ds.rows) {
-      const v = r[c.index];
-      if (v == null) continue;
-      const sv = String(v);
-      if (!seen.has(sv)) { seen.add(sv); values.push(sv); }
-    }
-    values.sort((a, b) => a.localeCompare(b, state.lang === 'ar' ? 'ar' : 'en'));
-    const shown = values.slice(0, 80);
-    return `<section class="slicer" data-slicer="${c.key}">
+    return `<section class="slicer" data-slicer="${esc(c.key)}">
       <div class="slicerHead"><span>${esc(c.name)}</span></div>
       <div class="slicerSearch">
         <input type="search" data-act="slicer-q" aria-label="${esc(t('slicerSearch'))} ${esc(c.name)}" placeholder="${esc(t('slicerSearch'))}">
       </div>
-      <div class="slicerList">
-        <label class="slicerItem selectAll">
-          <input type="checkbox" data-act="cat-all" data-key="${c.key}" ${sel.length ? '' : 'checked'}>
-          <span>${esc(t('selectAll'))}</span>
-        </label>
-        ${shown.map((v) => `<label class="slicerItem">
-          <input type="checkbox" data-act="cat" data-key="${c.key}" data-val="${esc(v)}" ${sel.includes(v) ? 'checked' : ''}>
-          <span title="${esc(v)}">${esc(v.length > 26 ? v.slice(0, 25) + '…' : v)}</span>
-        </label>`).join('')}
-        ${values.length > shown.length ? `<div class="slicerEmpty">+${values.length - shown.length}</div>` : ''}
+      <div class="slicerList">${slicerListHtml(c, sel)}</div>
+    </section>`;
+  }).join('');
+
+  const numCols = ds.columns.filter((c) => c.type === 'number' && !c.idLike).slice(0, 3);
+  const numSlicers = numCols.map((c) => {
+    const nf = f.num[c.key] || {};
+    const hint = (v) => (v == null ? '' : String(Math.round(v * 100) / 100));
+    return `<section class="slicer" data-numslicer="${esc(c.key)}">
+      <div class="slicerHead"><span>${esc(c.name)}</span><span class="meta">${esc(t('numRange'))}</span></div>
+      <div class="railDates">
+        <label><span>${esc(t('from'))}</span><input type="number" inputmode="decimal" data-act="num-min" data-key="${esc(c.key)}" value="${nf.min != null ? esc(String(nf.min)) : ''}" placeholder="${esc(hint(c.min))}"></label>
+        <label><span>${esc(t('to'))}</span><input type="number" inputmode="decimal" data-act="num-max" data-key="${esc(c.key)}" value="${nf.max != null ? esc(String(nf.max)) : ''}" placeholder="${esc(hint(c.max))}"></label>
       </div>
     </section>`;
   }).join('');
@@ -969,8 +1181,8 @@ function filtersHtml() {
     ${dc ? `<section class="slicer">
       <div class="slicerHead"><span>${esc(dc.name)}</span></div>
       <div class="railDates">
-        <label><span>${esc(t('from'))}</span><input type="date" data-act="date-from" data-key="${dc.key}" value="${iso(df.from)}"></label>
-        <label><span>${esc(t('to'))}</span><input type="date" data-act="date-to" data-key="${dc.key}" value="${iso(df.to)}"></label>
+        <label><span>${esc(t('from'))}</span><input type="date" data-act="date-from" data-key="${esc(dc.key)}" value="${esc(iso(df.from))}"></label>
+        <label><span>${esc(t('to'))}</span><input type="date" data-act="date-to" data-key="${esc(dc.key)}" value="${esc(iso(df.to))}"></label>
       </div>
       <div class="quickRange">
         <button class="chip small" data-act="quick-range" data-days="30">${esc(t('last30'))}</button>
@@ -979,6 +1191,7 @@ function filtersHtml() {
       </div>
     </section>` : ''}
     ${slicers}
+    ${numSlicers}
     <section class="slicer">
       <div class="slicerHead"><span>${esc(t('search'))}</span></div>
       <div class="slicerSearch">
@@ -1086,7 +1299,7 @@ function trendHtml(rows) {
 
 function rankedSpecs() {
   const m = primaryMeasure();
-  const cats = catColumns(4);
+  const cats = barDims(4);
   const out = [];
   for (const c of cats) {
     out.push({ id: 'rank-' + c.key, type: 'hbar', dim: c.key, measure: m ? m.key : null, agg: m ? 'sum' : 'count', limit: 8, sort: 'desc', others: true, title: c.name, measureName: m ? m.name : t('rowsCount') });
@@ -1100,7 +1313,7 @@ function rankedHtml() {
   if (!specs.length) return '';
   return `<div class="rankGrid">${specs.map((s) => `<section class="card">
     ${visualHead(s.title, s.measureName)}
-    <div class="chartBody" data-chart-body="${s.id}"></div>
+    <div class="chartBody" data-chart-body="${esc(s.id)}"></div>
   </section>`).join('')}</div>`;
 }
 
@@ -1154,7 +1367,7 @@ function tableHtml(rows) {
       <table class="dataTable">
         <thead><tr>
           ${cols.map((c) => `<th class="sortable ${state.table.sort.key === c.key ? 'active' : ''} ${c.type === 'number' || c.type === 'date' ? 'num' : ''}"
-              data-act="sort-table" data-key="${c.key}" title="${esc(t('sortBy'))} ${esc(c.name)}">${esc(c.name)}${arrow(c.key)}</th>`).join('')}
+              data-act="sort-table" data-key="${esc(c.key)}" title="${esc(t('sortBy'))} ${esc(c.name)}">${esc(c.name)}${arrow(c.key)}</th>`).join('')}
         </tr></thead>
         <tbody>
           ${slice.map((r) => `<tr>${cols.map((c) => `<td class="${c.type === 'number' || c.type === 'date' ? 'num' : ''}">${esc(fmtCell(c, r[c.index]))}</td>`).join('')}</tr>`).join('')}
@@ -1195,25 +1408,25 @@ function chartsHtml() {
       <div class="cardTools"><button class="btn small" data-act="add-chart">${esc(t('addChart'))}</button></div>
     </div>
     <div class="chartGrid">${state.charts.map((c) => `
-      <article class="chartCard" data-chart="${c.id}">
+      <article class="chartCard" data-chart="${esc(c.id)}">
         <div class="chartHead">
           ${visualHead(c.title || colName(c.dim) || c.type, '', { chartId: c.id })}
           ${state.mode === 'editor' ? `<div class="chartBtns">
-            <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="-1" title="${esc(t('moveUp'))}" aria-label="${esc(t('moveUp'))}">
+            <button class="iconBtn" data-act="move-chart" data-id="${esc(c.id)}" data-dir="-1" title="${esc(t('moveUp'))}" aria-label="${esc(t('moveUp'))}">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
             </button>
-            <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="1" title="${esc(t('moveDown'))}" aria-label="${esc(t('moveDown'))}">
+            <button class="iconBtn" data-act="move-chart" data-id="${esc(c.id)}" data-dir="1" title="${esc(t('moveDown'))}" aria-label="${esc(t('moveDown'))}">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0 6-6m6 6-6-6"/></svg>
             </button>
-            <button class="iconBtn" data-act="edit-chart" data-id="${c.id}" title="${esc(t('editChart'))}" aria-label="${esc(t('editChart'))}">
+            <button class="iconBtn" data-act="edit-chart" data-id="${esc(c.id)}" title="${esc(t('editChart'))}" aria-label="${esc(t('editChart'))}">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </button>
-            <button class="iconBtn danger" data-act="del-chart" data-id="${c.id}" title="${esc(t('remove'))}" aria-label="${esc(t('remove'))}">
+            <button class="iconBtn danger" data-act="del-chart" data-id="${esc(c.id)}" title="${esc(t('remove'))}" aria-label="${esc(t('remove'))}">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
             </button>
           </div>` : ''}
         </div>
-        <div class="chartBody" data-chart-body="${c.id}"></div>
+        <div class="chartBody" data-chart-body="${esc(c.id)}"></div>
       </article>`).join('')}</div>
   </section>`;
 }
@@ -1278,6 +1491,13 @@ function pageTabsHtml() {
     `<button class="pageTab ${state.page === id ? 'active' : ''}" data-act="page" data-page="${id}" aria-current="${state.page === id ? 'page' : 'false'}">${esc(label)}</button>`).join('')}</nav>`;
 }
 
+function picksHtml() {
+  const note = (state.notes || []).find((n) => String(n).startsWith('subset:'));
+  if (!note) return '';
+  const parts = note.split(':');
+  return `<p class="picksNote">${esc(t('picksNote').replace('{total}', parts[2]).replace('{used}', parts[1]))}</p>`;
+}
+
 function reportBodyHtml(rows) {
   if (state.page === 'details') {
     return `${tableHtml(rows)}
@@ -1287,8 +1507,11 @@ function reportBodyHtml(rows) {
         ${previewTableHtml()}
       </details>`;
   }
+  const noVisuals = !dateCol() && !primaryMeasure() && !barDims(1).length && !state.charts.length;
   return `${kpiCardsHtml(rows)}
+    ${picksHtml()}
     ${insightsHtml(rows)}
+    ${noVisuals ? `<section class="card"><p class="tableOnlyNote">${esc(t('tableOnly'))}</p></section>${tableHtml(rows)}` : ''}
     ${trendHtml(rows)}
     ${rankedHtml()}`;
 }
@@ -1338,7 +1561,7 @@ function previewTableHtml() {
       <thead><tr><th>${esc(t('colName'))}</th><th>${esc(t('colType'))}</th><th>${esc(t('colMissing'))}</th><th>${esc(t('colDistinct'))}</th><th>${esc(t('colSample'))}</th></tr></thead>
       <tbody>${ds.columns.map((c) => `<tr>
         <td class="cname">${esc(c.name)}</td>
-        <td><span class="pill ${c.type}">${esc(typeName[c.type] || c.type)}</span></td>
+        <td><span class="pill ${esc(c.type)}">${esc(typeName[c.type] || c.type)}</span></td>
         <td class="num">${c.missing ? num(c.missing) : '—'}</td>
         <td class="num">${num(c.distinct)}</td>
         <td class="samp">${esc(c.samples.slice(0, 3).join(' · ') || '—')}</td>
@@ -1357,7 +1580,7 @@ function drawCharts() {
   specs.push(...rankedSpecs());
   specs.push(...state.charts);
   for (const spec of specs) {
-    const host = document.querySelector(`[data-chart-body="${spec.id}"]`);
+    const host = document.querySelector(`[data-chart-body="${cssEsc(spec.id)}"]`);
     if (!host) continue;
     const width = Math.max(260, Math.min(760, host.clientWidth || 340));
     const dimCol = spec.dim ? state.ds.columns.find((c) => c.key === spec.dim) : null;
@@ -1366,7 +1589,7 @@ function drawCharts() {
       : spec.type === 'hbar' ? Math.max(120, bars * 34 + 20)
       : spec.type === 'pie' ? 300
       : 240;
-    const { svg, empty } = renderChart(spec, state.ds, rows, { width, height, locale: locale(), otherLabel: state.lang === 'ar' ? 'أخرى' : 'Others' });
+    const { svg, empty } = renderChart(spec, state.ds, rows, { width, height, locale: locale(), otherLabel: state.lang === 'ar' ? 'أخرى' : 'Others', partialLabel: t('partialPeriod') });
     host.innerHTML = empty ? `<div class="emptyChart">${esc(t('emptyChart'))}</div>` : svg;
   }
 }
@@ -1418,7 +1641,7 @@ function openChartEditor(id) {
         </select>
       </label>
       <label class="field"><span>${esc(t('limit'))}</span>
-        <input type="number" min="3" max="30" data-act="chart-limit" value="${base.limit || 10}">
+        <input type="number" min="3" max="30" data-act="chart-limit" value="${esc(String(base.limit || 10))}">
       </label>
       <label class="field"><span>${esc(t('sort'))}</span>
         <select data-act="chart-sort">
@@ -1462,7 +1685,7 @@ function updateSheetPreview() {
     host.innerHTML = `<div class="kpi"><div class="kpiLabel">${esc(spec.title || '')}</div><div class="kpiVal">${esc(fmtNum(v.value, locale(), false, v.unit))}</div></div>`;
     return;
   }
-  const { svg, empty } = renderChart(spec, state.ds, filteredRows(), { width, height: 190, locale: locale(), otherLabel: state.lang === 'ar' ? 'غيرهم' : 'Other' });
+  const { svg, empty } = renderChart(spec, state.ds, filteredRows(), { width, height: 190, locale: locale(), otherLabel: state.lang === 'ar' ? 'غيرهم' : 'Other', partialLabel: t('partialPeriod') });
   host.innerHTML = empty ? `<div class="emptyChart">${esc(t('emptyChart'))}</div>` : svg;
 }
 
@@ -1526,9 +1749,9 @@ function bind() {
       const key = el.dataset.key;
       if (state.filters.cat[key]) delete state.filters.cat[key];
       refreshDynamic();
-      const box = document.querySelector(`.slicer[data-slicer="${key}"] input[data-act="cat-all"]`);
+      const box = document.querySelector(`.slicer[data-slicer="${cssEsc(key)}"] input[data-act="cat-all"]`);
       if (box) box.checked = true;
-      document.querySelectorAll(`.slicer[data-slicer="${key}"] input[data-act="cat"]`).forEach((c) => { c.checked = false; });
+      document.querySelectorAll(`.slicer[data-slicer="${cssEsc(key)}"] input[data-act="cat"]`).forEach((c) => { c.checked = false; });
       return;
     }
     if (act === 'sort-table') {
@@ -1595,12 +1818,10 @@ function bind() {
     if (act === 'q') { state.filters.q = el.value; refreshDynamic(); return; }
     if (act === 'slicer-q') {
       const box = el.closest('.slicer');
-      const needle = el.value.trim().toLowerCase();
-      if (box) box.querySelectorAll('.slicerItem').forEach((it) => {
-        if (it.classList.contains('selectAll')) return;
-        const txt = (it.textContent || '').toLowerCase();
-        it.style.display = !needle || txt.includes(needle) ? '' : 'none';
-      });
+      const key = box && box.dataset.slicer;
+      const col = state.ds && state.ds.columns.find((c) => c.key === key);
+      const list = box && box.querySelector('.slicerList');
+      if (col && list) list.innerHTML = slicerListHtml(col, state.filters.cat[key] || [], el.value);
       return;
     }
     if (act === 'cat-select') {
