@@ -211,3 +211,11 @@ td.samp{color:var(--dim);font-size:12px;max-width:240px;overflow:hidden;text-ove
   .chartGrid{grid-template-columns:1fr}
   table.cols{font-size:12px}
 }
+
+/* insights */
+.insights{border-color:rgba(167,139,250,.28)}
+.insightList{margin:6px 0 4px;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+.insightList li{position:relative;padding-inline-start:20px;font-size:14px;line-height:1.55;color:var(--ink)}
+.insightList li::before{content:"";position:absolute;inset-inline-start:4px;top:9px;width:7px;height:7px;border-radius:50%;background:var(--acc)}
+.insightList li.muted{color:var(--dim)}
+.insightList li.muted::before{background:var(--dim2)}

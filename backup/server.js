@@ -25,9 +25,11 @@ const ALLOWED = new Set([
 let pool = null;
 if (process.env.DATABASE_URL) {
   const { Pool } = require('pg');
+  // the URL may carry sslmode=verify-full; the driver's own ssl option is what we set here
+  const url = String(process.env.DATABASE_URL).replace(/([?&])sslmode=[^&]*/g, '$1').replace(/[?&]$/, '');
   pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: process.env.DATABASE_URL.includes('localhost') ? false : { rejectUnauthorized: false },
+    connectionString: url,
+    ssl: /localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: false },
   });
   pool.query(`CREATE TABLE IF NOT EXISTS dashboards (
     id text PRIMARY KEY,

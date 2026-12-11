@@ -2,6 +2,7 @@
 
 import { readFile } from './parse.js';
 import { renderChart, kpiValue, fmtNum, PALETTE } from './charts.js';
+import { buildInsights } from './insights.js';
 
 /* Where a published dashboard can live, in the order the app tries them.
    The first is the Cloudflare Worker, the second is the Reverhost backup service. */
@@ -141,6 +142,10 @@ const T = {
     en: 'The short-link service did not answer, so here is a self-contained backup link instead.',
   },
   sharedFromLink: { ar: 'البيانات جوه اللينك نفسه', en: 'Data is inside the link itself' },
+  insightsTitle: { ar: 'اللي البيانات بتقوله', en: 'What the data says' },
+  insightsNote: { ar: 'كل جملة محسوبة من صفوف الملف، والرقم اللي بتبنيه معاها.', en: 'Every line is computed from the rows, with the number it rests on.' },
+  moveUp: { ar: 'قدّم الرسم', en: 'Move chart earlier' },
+  moveDown: { ar: 'أخّر الرسم', en: 'Move chart later' },
 };
 
 function t(key) {
@@ -847,6 +852,18 @@ function kpisHtml(rows) {
   }).join('')}</section>`;
 }
 
+function insightsHtml(rows) {
+  if (!state.ds) return '';
+  const items = buildInsights(state.ds, rows, state.lang);
+  return `<section class="panel insights">
+    <div class="hrow"><h2>${esc(t('insightsTitle'))}</h2></div>
+    <ul class="insightList">
+      ${items.map((i) => `<li class="${i.dim ? 'muted' : ''}">${esc(i.text)}</li>`).join('')}
+    </ul>
+    <p class="meta">${esc(t('insightsNote'))}</p>
+  </section>`;
+}
+
 function chartsHtml() {
   if (!state.charts.length) {
     return `<section class="panel empty"><p class="hint">${esc(state.ds.columns.some((c) => c.type === 'number') ? t('noNumeric') : t('emptyChart'))}</p></section>`;
@@ -856,6 +873,12 @@ function chartsHtml() {
       <div class="chartHead">
         <h3>${esc(c.title || colName(c.dim) || c.type)}</h3>
         ${state.mode === 'editor' ? `<div class="chartBtns">
+          <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="-1" title="${esc(t('moveUp'))}" aria-label="${esc(t('moveUp'))}">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+          </button>
+          <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="1" title="${esc(t('moveDown'))}" aria-label="${esc(t('moveDown'))}">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0 6-6m-6 6-6-6"/></svg>
+          </button>
           <button class="iconBtn" data-act="edit-chart" data-id="${c.id}" title="${esc(t('editChart'))}" aria-label="${esc(t('editChart'))}">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
           </button>
@@ -940,6 +963,7 @@ function dashboardHtml() {
   ${filtersHtml()}
   <div class="row showingRow"><span class="meta">${esc(t('showing'))} ${rows.length.toLocaleString(nfLocale())} ${esc(t('ofRows'))} ${total.toLocaleString(nfLocale())}</span></div>
   ${kpisHtml(rows)}
+  ${insightsHtml(rows)}
   ${chartsHtml()}
   ${publishedHtml()}`;
 }
@@ -964,6 +988,7 @@ function viewerHtml() {
   ${filtersHtml()}
   <div class="row showingRow"><span class="meta">${esc(t('showing'))} ${rows.length.toLocaleString(nfLocale())} ${esc(t('ofRows'))} ${state.ds.rowCount.toLocaleString(nfLocale())}</span></div>
   ${kpisHtml(rows)}
+  ${insightsHtml(rows)}
   ${chartsHtml()}`;
 }
 
@@ -1103,7 +1128,8 @@ function saveChart() {
 function bind() {
   const app = $('#app');
   if (!app) return;
-  app.onclick = (ev) => {
+  // the chart sheet is a sibling of #app, so the handlers listen on the whole document
+  document.onclick = (ev) => {
     const el = ev.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
@@ -1125,6 +1151,18 @@ function bind() {
     if (act === 'clear-filters') { state.filters = { cat: {}, date: {}, num: {}, q: '' }; render(); return; }
     if (act === 'add-chart') { openChartEditor(null); return; }
     if (act === 'edit-chart') { openChartEditor(el.dataset.id); return; }
+    if (act === 'move-chart') {
+      const dir = Number(el.dataset.dir);
+      const i = state.charts.findIndex((c) => c.id === el.dataset.id);
+      const j = i + dir;
+      if (i >= 0 && j >= 0 && j < state.charts.length) {
+        const [moved] = state.charts.splice(i, 1);
+        state.charts.splice(j, 0, moved);
+        rememberSession();
+        render();
+      }
+      return;
+    }
     if (act === 'del-chart') {
       state.charts = state.charts.filter((c) => c.id !== el.dataset.id);
       rememberSession(); render(); return;
@@ -1148,7 +1186,7 @@ function bind() {
     if (act === 'save-chart') { saveChart(); return; }
   };
 
-  app.oninput = (ev) => {
+  document.oninput = (ev) => {
     const el = ev.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
@@ -1173,7 +1211,7 @@ function bind() {
     if (act?.startsWith('chart-')) { handleChartField(act, el); return; }
   };
 
-  app.onchange = (ev) => {
+  document.onchange = (ev) => {
     const el = ev.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
@@ -1207,6 +1245,8 @@ function refreshDynamic() {
   }
   const kpiHost = document.querySelector('.kpis');
   if (kpiHost) kpiHost.outerHTML = kpisHtml(rows);
+  const insHost = document.querySelector('.insights');
+  if (insHost) insHost.outerHTML = insightsHtml(rows);
   const chips = document.querySelectorAll('.filters .chip');
   chips.forEach((ch) => {
     const key = ch.dataset.key;

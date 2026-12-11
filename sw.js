@@ -7,6 +7,7 @@ const SHELL = [
   './js/app.js',
   './js/parse.js',
   './js/charts.js',
+  './js/insights.js',
   './vendor/fflate.min.js',
   './samples/sample-sales.xlsx',
   './manifest.webmanifest',
