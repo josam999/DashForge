@@ -150,6 +150,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 }
 .railSearch{margin-top:2px}
 
+
+/* A number keeps its own direction, so a minus sign stays in front of the digits
+   in Arabic instead of jumping to the end. */
+.kpiValue,.dataTable td.num,.dataTable th.num,.cols td.num,input[type=number]{direction:ltr;unicode-bidi:isolate}
+.dataTable td.num,.dataTable th.num,.cols td.num{text-align:right}
+
 /* ---------- visuals ---------- */
 .card,.kpiCard,.chartCard{
   background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
