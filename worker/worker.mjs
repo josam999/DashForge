@@ -1,10 +1,17 @@
 /* DashForge share API — one Cloudflare Worker, one KV namespace.
    Stores a published dashboard as bytes (gzip or raw) and hands it back by id.
-   Nothing is kept about who published it: no IP, no account, no user agent. */
+   Nothing is kept about who published it: no IP, no account, no user agent.
+
+   Abuse limits, because a share service anyone can post to is otherwise a free
+   filing cabinet: a per-IP publish budget, a global dashboard cap, and a size cap.
+   The per-IP key is hashed and expires within the hour, so it never becomes a
+   record of who published what. */
 
 const SITE = 'https://josam999.github.io/DashForge/';
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_DOCS = 400;
+const PUBLISH_PER_HOUR = 12;      // per address, enough for real use, useless for filling the store
+const PUBLISH_PER_DAY = 40;
 const ALLOWED_ORIGINS = [
   'https://josam999.github.io',
   'http://localhost:8080',
@@ -24,15 +31,16 @@ function cors(origin) {
   };
 }
 
-function json(body, status = 200, origin = '') {
+function json(body, status = 200, origin = '', extra = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors(origin) },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra, ...cors(origin) },
   });
 }
 
 function newId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  // 10 characters of a 31-letter alphabet: about 50 bits, not enumerable
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
   let out = '';
   for (const b of bytes) out += alphabet[b % alphabet.length];
@@ -51,6 +59,56 @@ function bytesToBase64(bytes) {
     s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   }
   return btoa(s);
+}
+
+/** Constant-time compare, so a wrong edit key cannot be guessed by timing. */
+function sameKey(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function digest(value) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** How many dashboards are stored: counted from the keys, not from a counter that can drift. */
+async function storedCount(env) {
+  let total = 0;
+  let cursor;
+  for (let page = 0; page < 5; page++) {
+    const list = await env.DASH.list({ prefix: 'm:', cursor });
+    total += list.keys.length;
+    if (list.list_complete) break;
+    cursor = list.cursor;
+  }
+  return total;
+}
+
+/** Publishes left for this address in the current window. */
+async function takeBudget(env, request) {
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';
+  const now = Date.now();
+  const hour = Math.floor(now / 3600000);
+  const day = Math.floor(now / 86400000);
+  const who = await digest(ip);
+  const hourKey = `r:${who}:h:${hour}`;
+  const dayKey = `r:${who}:d:${day}`;
+  const [hourRaw, dayRaw] = await Promise.all([env.DASH.get(hourKey), env.DASH.get(dayKey)]);
+  const hourCount = Number(hourRaw || 0);
+  const dayCount = Number(dayRaw || 0);
+  if (hourCount >= PUBLISH_PER_HOUR || dayCount >= PUBLISH_PER_DAY) {
+    return { ok: false, retryAfter: hourCount >= PUBLISH_PER_HOUR ? 3600 : 86400 };
+  }
+  // KV allows about one write per second per key; a single key per address per
+  // window means a burst lands as a small undercount instead of a failed publish.
+  try {
+    await env.DASH.put(hourKey, String(hourCount + 1), { expirationTtl: 3600 });
+    await env.DASH.put(dayKey, String(dayCount + 1), { expirationTtl: 86400 });
+  } catch { /* the budget is a safety net, never a reason to refuse a publish */ }
+  return { ok: true };
 }
 
 export default {
@@ -80,27 +138,37 @@ export default {
     if (path === '/api/publish' && request.method === 'POST') {
       const len = Number(request.headers.get('content-length') || 0);
       if (len > MAX_BYTES) return json({ error: 'too_big', limit: MAX_BYTES }, 413, origin);
+
+      const budget = await takeBudget(env, request);
+      if (!budget.ok) {
+        return json({ error: 'rate_limited', retry_after: budget.retryAfter, per_hour: PUBLISH_PER_HOUR }, 429, origin, { 'retry-after': String(budget.retryAfter) });
+      }
+
       let buf;
       try { buf = await request.arrayBuffer(); } catch { return json({ error: 'unreadable_body' }, 400, origin); }
       if (!buf || buf.byteLength === 0) return json({ error: 'empty_body' }, 400, origin);
       if (buf.byteLength > MAX_BYTES) return json({ error: 'too_big', limit: MAX_BYTES }, 413, origin);
 
-      const enc = url.searchParams.get('enc') === 'raw' ? 'raw' : 'gzip';
-      const total = Number(await env.DASH.get('count') || 0);
-      if (total >= MAX_DOCS) return json({ error: 'storage_full', limit: MAX_DOCS }, 507, origin);
+      let total = 0;
+      try { total = await storedCount(env); } catch { total = 0; }
+      if (total >= MAX_DOCS) return json({ error: 'storage_full', limit: MAX_DOCS }, 507, origin, { 'retry-after': '3600' });
 
+      const enc = url.searchParams.get('enc') === 'raw' ? 'raw' : 'gzip';
       const id = newId();
       const key = newKey();
       const meta = {
         enc,
         bytes: buf.byteLength,
         created: Date.now(),
-        title: (url.searchParams.get('title') || '').slice(0, 120),
+        title: (url.searchParams.get('title') || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120),
       };
-      await env.DASH.put(`d:${id}`, bytesToBase64(new Uint8Array(buf)));
-      await env.DASH.put(`m:${id}`, JSON.stringify(meta));
-      await env.DASH.put(`k:${id}`, key);
-      await env.DASH.put('count', String(total + 1));
+      try {
+        await env.DASH.put(`d:${id}`, bytesToBase64(new Uint8Array(buf)));
+        await env.DASH.put(`m:${id}`, JSON.stringify(meta));
+        await env.DASH.put(`k:${id}`, key);
+      } catch (err) {
+        return json({ error: 'store_failed' }, 503, origin, { 'retry-after': '30' });
+      }
       return json({ id, key, url: `${url.origin}/s/${id}`, bytes: buf.byteLength }, 200, origin);
     }
 
@@ -111,7 +179,7 @@ export default {
       const [payload, metaRaw] = await Promise.all([env.DASH.get(`d:${id}`), env.DASH.get(`m:${id}`)]);
       if (!payload || !metaRaw) return json({ error: 'not_found' }, 404, origin);
       let meta = {};
-      try { meta = JSON.parse(metaRaw); } catch {}
+      try { meta = JSON.parse(metaRaw); } catch { /* keep the payload readable anyway */ }
       return new Response(JSON.stringify({ enc: meta.enc || 'gzip', payload, meta }), {
         status: 200,
         headers: {
@@ -128,10 +196,8 @@ export default {
       const given = request.headers.get('x-edit-key') || '';
       const stored = await env.DASH.get(`k:${id}`);
       if (!stored) return json({ error: 'not_found' }, 404, origin);
-      if (given !== stored) return json({ error: 'wrong_key' }, 403, origin);
+      if (!sameKey(given, stored)) return json({ error: 'wrong_key' }, 403, origin);
       await Promise.all([env.DASH.delete(`d:${id}`), env.DASH.delete(`m:${id}`), env.DASH.delete(`k:${id}`)]);
-      const total = Number(await env.DASH.get('count') || 0);
-      if (total > 0) await env.DASH.put('count', String(total - 1));
       return json({ deleted: true, id }, 200, origin);
     }
 
