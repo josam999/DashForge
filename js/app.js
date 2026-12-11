@@ -870,7 +870,10 @@ function headerBarHtml() {
   const published = state.share?.created ? `${t('publishedAt')} ${fmtWhen(state.share.created)}` : t('unpublished');
   return `<section class="dashHeader">
     <div class="dhLeft">
-      <h1 class="dhTitle">${esc(state.title || ds.name || 'Dashboard')}</h1>
+      <div class="dhTitleRow">
+        <h1 class="dhTitle">${esc(state.title || ds.name || 'Dashboard')}</h1>
+        <button class="linkBtn narrowOnly" data-act="change-file">${esc(t('changeFile'))}</button>
+      </div>
       <div class="dhMeta">
         <span class="dhChip">${num(ds.rowCount)} ${esc(t('rows'))}</span>
         ${range ? `<span class="dhChip">${esc(range)}</span>` : ''}
@@ -882,7 +885,8 @@ function headerBarHtml() {
       ${state.mode === 'editor' ? `
         <button class="btn primary" data-act="publish" ${state.busy ? 'disabled' : ''}>${esc(state.busy ? t('publishing') : t('publish'))}</button>
         <button class="btn" data-act="self-link">${esc(t('selfLink'))}</button>
-        <button class="btn ghost" data-act="change-file">${esc(t('changeFile'))}</button>` : ''}
+        <button class="btn ghost wideOnly" data-act="change-file">${esc(t('changeFile'))}</button>
+        <button class="linkBtn narrowOnly" data-act="change-file">${esc(t('changeFile'))}</button>` : ''}
     </div>
   </section>`;
 }
