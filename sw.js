@@ -8,6 +8,7 @@ const SHELL = [
   './js/parse.js',
   './js/charts.js',
   './vendor/fflate.min.js',
+  './samples/sample-sales.xlsx',
   './manifest.webmanifest',
 ];
 self.addEventListener('install', (e) => {

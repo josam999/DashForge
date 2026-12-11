@@ -40,7 +40,7 @@ const T = {
     en: 'xlsx or csv — up to 15 MB and 50,000 rows. The file is read on your device; nothing is uploaded until you press Publish.',
   },
   chooseFile: { ar: 'اختار ملف', en: 'Choose a file' },
-  sample: { ar: 'جرّب بيانات تجريبية', en: 'Try sample data' },
+  sample: { ar: 'افتح داشبورد جاهز (ملف تجريبي)', en: 'Open a ready dashboard (sample file)' },
   sheetPick: { ar: 'الملف فيه أكتر من شيت — اختار واحد', en: 'This file has more than one sheet — pick one' },
   understood: { ar: 'اللي فهمته من الملف', en: 'What I understood from the file' },
   rows: { ar: 'صف', en: 'rows' },
@@ -117,7 +117,7 @@ const T = {
   offlineReady: { ar: 'شغال أوفلاين', en: 'Works offline' },
   notFound: { ar: 'اللينك مش موجود أو اتمسح', en: 'This link does not exist or was deleted' },
   loading: { ar: 'بيحمّل…', en: 'Loading…' },
-  sampleNote: { ar: 'بيانات تجريبية من تأليفي، مفيش أي بيانات شخصية', en: 'Made-up sample data; no personal data in it' },
+  sampleNote: { ar: 'ده ملف تجريبي فيه بيانات مبيعات متألفة، مفيش أي بيانات شخصية. تقدر تنزّله كمان من samples/sample-sales.xlsx', en: 'Sample sales data, made up; no personal data in it. You can also download it at samples/sample-sales.xlsx' },
   localOnly: { ar: 'الملف بيقرا على جهازك', en: 'Read on your device' },
   startOver: { ar: 'ابدأ من جديد', en: 'Start over' },
   chartAdded: { ar: 'الرسم اتضاف', en: 'Chart added' },
@@ -374,51 +374,28 @@ function restoreSession() {
   } catch { return false; }
 }
 
-/* ---------- sample data (made up, no real people) ---------- */
-
-function sampleRows() {
-  const regions = ['القاهرة', 'الجيزة', 'الإسكندرية', 'المنصورة', 'أسيوط'];
-  const products = ['خطة أساسية', 'خطة احترافية', 'خطة أعمال', 'إضافة تخزين'];
-  const reps = ['سارة', 'محمود', 'نور', 'كريم', 'هبة'];
-  const channels = ['أونلاين', 'فرع', 'تليفون'];
-  const header = ['التاريخ', 'المنطقة', 'المنتج', 'المندوب', 'القناة', 'الكمية', 'سعر الوحدة', 'الرضا'];
-  const rows = [header];
-  let seed = 7;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-  for (let i = 0; i < 420; i++) {
-    const day = 1 + Math.floor(rnd() * 180);
-    const d = new Date(2026, 5, day);
-    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const qty = 1 + Math.floor(rnd() * 12);
-    const price = [149, 349, 899, 79][Math.floor(rnd() * 4)];
-    rows.push([
-      date,
-      regions[Math.floor(rnd() * regions.length)],
-      products[Math.floor(rnd() * products.length)],
-      reps[Math.floor(rnd() * reps.length)],
-      channels[Math.floor(rnd() * channels.length)],
-      String(qty),
-      String(price),
-      String((3 + rnd() * 2).toFixed(1)),
-    ]);
-  }
-  return rows;
-}
+/* ---------- the sample file that ships with the site ---------- */
 
 async function loadSample() {
-  const rows = sampleRows();
-  const header = rows[0];
-  const body = rows.slice(1).map((r) => r.slice());
-  const { buildDataset } = await import('./parse.js');
-  const ds = buildDataset(header, body, { name: 'sample-sales.csv', sheet: '', source: 'sample' });
-  useDataset(ds, 'بيانات-تجريبية.csv');
-  state.notice = { type: 'ok', text: t('sampleNote') };
+  state.notice = null;
+  state.reading = true;
   render();
-}
-
-function hostLabel(name) {
-  const h = HOSTS.find((x) => x.name === name);
-  return h ? (state.lang === 'ar' ? h.label.ar : h.label.en) : '';
+  try {
+    const res = await fetch('samples/sample-sales.xlsx', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    const file = new File([blob], 'sample-sales.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    state.reading = false;
+    await handleFile(file);
+    state.notice = { type: 'ok', text: t('sampleNote') };
+    render();
+  } catch (err) {
+    state.reading = false;
+    state.notice = { type: 'bad', text: `${t('errFile')}: ${String((err && err.message) || err)}` };
+    render();
+  }
 }
 
 /* ---------- publishing ---------- */
