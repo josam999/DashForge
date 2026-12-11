@@ -9,7 +9,7 @@
   --line2:#EDEBE9;
   --ink:#252423;
   --ink2:#605E5C;
-  --ink3:#8A8886;
+  --ink3:#6B6968;
   --hover:#F3F2F1;
   --sel:#EFF6FC;
   --accent:#118DFF;
@@ -33,6 +33,14 @@ body{
 h1,h2,h3{font-weight:600;margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent);text-decoration:none}
+/* one focus ring for everything that can be reached with a keyboard */
+:focus-visible{outline:2px solid #0F5C99;outline-offset:2px;border-radius:3px}
+.btn:focus-visible,.chip:focus-visible,.pageTab:focus-visible,.iconBtn:focus-visible,
+.vIcon:focus-visible,.langBtn:focus-visible,.badge:focus-visible,.slicerItem:focus-within{
+  outline:2px solid #0F5C99;outline-offset:2px;
+}
+.dataTable th.sortable:focus-visible{outline-offset:-2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #0F5C99;outline-offset:0;border-color:#0F5C99}
 .wrap{max-width:1440px;margin:0 auto;padding:8px 8px 52px}
 .center{display:flex;align-items:center}
 .muted{color:var(--ink2)}
@@ -72,7 +80,7 @@ a{color:var(--accent);text-decoration:none}
 .linkBtn{background:none;border:0;padding:0;color:var(--accent);font-size:12px;cursor:pointer}
 .linkBtn:hover{text-decoration:underline}
 .iconBtn{
-  display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
+  display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;
   border:0;border-radius:3px;background:transparent;color:var(--ink2);cursor:pointer;padding:0;
 }
 .iconBtn:hover{background:var(--hover);color:var(--ink)}
@@ -159,7 +167,7 @@ a{color:var(--accent);text-decoration:none}
 .visualHead .vSub{font-size:11px;color:var(--ink2);font-weight:400;margin-inline-start:6px}
 .vIcons{display:flex;gap:2px;align-items:center;flex:0 0 auto;opacity:.85}
 .vIcon{
-  width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;
+  width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;
   border:0;background:transparent;color:var(--ink2);border-radius:3px;cursor:pointer;padding:0;
 }
 .vIcon:hover{background:var(--hover);color:var(--ink)}
@@ -195,7 +203,7 @@ a{color:var(--accent);text-decoration:none}
 
 /* insights */
 .insightList{margin:0;padding-inline-start:16px;display:grid;gap:4px}
-.insightList li{font-size:13px;color:var(--ink)}
+.insightList li{font-size:13px;color:var(--ink);overflow-wrap:anywhere}
 .insightList li.muted{color:var(--ink2)}
 
 /* table */
@@ -234,7 +242,7 @@ a{color:var(--accent);text-decoration:none}
 
 /* messages, notices, share blocks */
 .msg{
-  border-radius:var(--radius);padding:10px 12px;font-size:13px;margin:0 0 8px;
+  border-radius:var(--radius);padding:10px 12px;font-size:13px;margin:0 0 8px;overflow-wrap:anywhere;
   border:1px solid var(--line);background:var(--card);color:var(--ink);
 }
 .msg.ok{border-color:#107C10;background:#F1FAF1;color:#0B5A0B}
@@ -263,6 +271,9 @@ a{color:var(--accent);text-decoration:none}
   border-radius:var(--radius);padding:8px 12px;margin-bottom:8px;font-size:12.5px;color:var(--ink2);
 }
 .viewerBanner strong{color:var(--ink);font-weight:600}
+.viewerBanner span{overflow-wrap:anywhere}
+.picksNote{font-size:11.5px;color:var(--ink3);margin:-2px 2px 8px}
+.tableOnlyNote{font-size:13px;color:var(--ink2);margin:0 0 8px}
 
 /* drop / upload screen */
 .drop{
@@ -340,8 +351,18 @@ a{color:var(--accent);text-decoration:none}
   .slicerItem{min-height:38px;font-size:13px}
   .slicerItem input[type=checkbox]{width:18px;height:18px}
   .railDates input,.railField select,.railField input{min-height:38px;font-size:13px}
-  .pageTab{padding:11px 14px;font-size:13px}
+  .pageTab{padding:11px 14px;font-size:13px;min-height:44px}
   .dhChip.modeChip{display:none}
+  .vIcon,.iconBtn{width:38px;height:38px}
+  .vIcon svg,.iconBtn svg{width:17px;height:17px}
+  .slicerItem{min-height:44px}
+  .langBtn{min-height:40px;min-width:44px}
+  .linkRow input{min-height:44px}
+  .pubRow{flex-wrap:wrap;gap:8px}
+  .pubBtns{flex-wrap:wrap;width:100%}
+  .pubBtns .btn{flex:1 1 auto;min-height:40px}
+  .pageTabs{padding-bottom:env(safe-area-inset-bottom)}
+  .dataTable th,.dataTable td{padding:8px 10px}
 }
 
 .narrowOnly{display:none}
