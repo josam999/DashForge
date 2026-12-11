@@ -478,7 +478,11 @@ function publishPayload() {
     ds: {
       name: ds.name,
       sheet: ds.sheet,
-      columns: ds.columns.map((c) => ({ key: c.key, name: c.name, type: c.type, unit: c.unit || '' })),
+      columns: ds.columns.map((c) => ({
+        key: c.key, name: c.name, type: c.type, unit: c.unit || '',
+        distinct: c.distinct, missing: c.missing,
+        min: c.min ?? null, max: c.max ?? null, sum: c.sum ?? null,
+      })),
       rows: ds.rows,
       rowCount: ds.rowCount,
     },
@@ -580,14 +584,7 @@ async function loadShared(id) {
     if (wrap.enc === 'gzip') text = await gunzipBase64(wrap.payload);
     else text = atob(wrap.payload);
     const p = JSON.parse(text);
-    state.ds = {
-      name: p.ds.name,
-      sheet: p.ds.sheet,
-      columns: p.ds.columns,
-      rows: p.ds.rows,
-      rowCount: p.ds.rowCount || p.ds.rows.length,
-      colCount: p.ds.columns.length,
-    };
+    state.ds = hydrateDataset(p.ds);
     state.charts = p.charts || [];
     state.kpis = p.kpis || [];
     state.title = p.title || '';
@@ -610,10 +607,7 @@ async function loadInline(kind, data) {
     const bytes = b64urlToBytes(data);
     const text = kind === 'g' ? await gunzipBytes(bytes) : new TextDecoder().decode(bytes);
     const p = JSON.parse(text);
-    state.ds = {
-      name: p.ds.name, sheet: p.ds.sheet, columns: p.ds.columns, rows: p.ds.rows,
-      rowCount: p.ds.rowCount || p.ds.rows.length, colCount: p.ds.columns.length,
-    };
+    state.ds = hydrateDataset(p.ds);
     state.charts = p.charts || [];
     state.kpis = p.kpis || [];
     state.title = p.title || '';
@@ -625,6 +619,44 @@ async function loadInline(kind, data) {
     state.viewerError = String(err.message || err);
     render();
   }
+}
+
+/** Fill in the column facts a shared payload may be missing. */
+function hydrateDataset(ds) {
+  const rows = ds.rows || [];
+  const columns = (ds.columns || []).map((c) => {
+    if (c.distinct != null && (c.type === 'text' || c.min != null)) return c;
+    const seen = new Set();
+    let min = Infinity, max = -Infinity, sum = 0, n = 0, missing = 0;
+    for (const r of rows) {
+      const v = r[c.index != null ? c.index : 0];
+      void v;
+    }
+    return c;
+  });
+  // index each column by its position in the row array
+  columns.forEach((c, i) => { c.index = i; });
+  for (const c of columns) {
+    const seen = new Set();
+    let min = Infinity, max = -Infinity, sum = 0, n = 0, missing = 0;
+    for (const r of rows) {
+      const v = r[c.index];
+      if (v == null) { missing++; continue; }
+      seen.add(v);
+      if (c.type === 'number' || c.type === 'date') {
+        if (v < min) min = v;
+        if (v > max) max = v;
+        sum += v; n++;
+      }
+    }
+    c.distinct = seen.size;
+    c.missing = missing;
+    if (n) { c.min = min; c.max = max; c.sum = sum; c.count = n; }
+  }
+  return {
+    name: ds.name, sheet: ds.sheet, columns, rows,
+    rowCount: ds.rowCount || rows.length, colCount: columns.length, dropped: 0,
+  };
 }
 
 /* ---------- rendering ---------- */
@@ -651,7 +683,7 @@ function render() {
   if (langBtn) langBtn.textContent = state.lang === 'ar' ? 'EN' : 'ع';
 
   const app = $('#app');
-  if (state.mode === 'viewer') { app.innerHTML = viewerHtml(); bind(); return; }
+  if (state.mode === 'viewer') { app.innerHTML = viewerHtml(); bind(); drawCharts(); return; }
   app.innerHTML = editorHtml();
   bind();
   drawCharts();
