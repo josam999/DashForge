@@ -20,11 +20,11 @@ const AR = {
   spike: (label, value, avg) => `قفزة في ${label}: ${value} مقابل متوسط ${avg} للفترات التانية.`,
   dip: (label, value, avg) => `نزلة في ${label}: ${value} مقابل متوسط ${avg} للفترات التانية.`,
   outlier: (value, where, avg) => `قيمة شاذة: ${value}${where}، والمتوسط ${avg}.`,
-  quality: (empty, cols) => `فيه ${empty} خانة فاضية في ${cols} عمود؛ الحسابات على اللي فيه بيانات بس.`,
+  quality: (empty, cols) => `خانات فاضية: ${empty} في ${cols} عمود؛ الحسابات على الصفوف اللي فيها بيانات بس.`,
   noDim: (kind) => `مش قادر أحسب ${kind} لأن مفيش عمود مناسب في الملف.`,
   noDate: 'مفيش عمود تاريخ مفهوم، فمفيش تحليل للاتجاه الزمني.',
   noMeasure: 'مفيش عمود أرقام واضح، فالتحليل هنا على عدد الصفوف بس.',
-  rows: (n) => `الملف فيه ${n} صف بعد الفلاتر.`,
+  rows: (n) => `عدد الصفوف بعد الفلاتر: ${n}.`,
 };
 
 const EN = {
@@ -153,7 +153,8 @@ export function buildInsights(ds, rows, lang = 'ar') {
       const [best, bestVal] = g[0];
       const [worst, worstVal] = g[g.length - 1];
       const share = total ? Math.round((bestVal / total) * 100) : 0;
-      out.push({ key: 'region', text: L.strongest(region.name, String(best), fmt(bestVal, lang, unit), share, String(worst), fmt(worstVal, lang, unit)) });
+      const dimName = lang === 'ar' ? region.name.replace(/^ال/, '') : region.name;
+      out.push({ key: 'region', text: L.strongest(dimName, String(best), fmt(bestVal, lang, unit), share, String(worst), fmt(worstVal, lang, unit)) });
     }
   } else if (mIdx != null) {
     out.push({ key: 'noregion', text: L.noDim(lang === 'ar' ? 'أقوى وأضعف فئة' : 'the strongest category'), dim: true });

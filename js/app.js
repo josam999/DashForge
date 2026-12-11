@@ -1024,7 +1024,7 @@ function openChartEditor(id) {
   const isNew = !id;
   const base = isNew ? defaultChart() : { ...state.charts.find((c) => c.id === id) };
   if (!base) return;
-  editing = { ...base, isNew };
+  editing = { ...base, isNew, titleTouched: false };
   const nums = state.ds.columns.filter((c) => c.type === 'number');
   const dims = state.ds.columns.filter((c) => c.type !== 'number' || c.distinct <= 40);
   const host = $('#sheetHost');
@@ -1227,9 +1227,11 @@ function handleChartField(act, el) {
   else if (act === 'chart-agg') editing.agg = el.value;
   else if (act === 'chart-limit') editing.limit = Math.max(3, Math.min(30, +el.value || 10));
   else if (act === 'chart-sort') editing.sort = el.value;
-  else if (act === 'chart-title') editing.title = el.value;
-  if (!editing.title || act === 'chart-dim' || act === 'chart-measure') {
-    if (!editing.title) editing.title = colName(editing.dim) || '';
+  else if (act === 'chart-title') { editing.title = el.value; editing.titleTouched = true; }
+  if (!editing.titleTouched && (act === 'chart-dim' || act === 'chart-measure' || act === 'chart-type')) {
+    const dim = colName(editing.dim);
+    const m = colName(editing.measure);
+    editing.title = dim && m ? `${m} · ${dim}` : (dim || m || '');
   }
   updateSheetPreview();
 }
