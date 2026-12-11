@@ -274,7 +274,6 @@ function renderPie(rows, ds, spec, W, H) {
     ang = end;
   });
   out += `<circle cx="${cx}" cy="${cy}" r="${(r * 0.58).toFixed(1)}" fill="#0f151d"/>`;
-  out += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" fill="#93a4b7">${esc(fmtNum(total, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
   const cols = 2;
   const colW = (W - 24) / cols;
   list.forEach((d, i) => {
