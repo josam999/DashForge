@@ -336,6 +336,24 @@ function uniqName(name, used) {
   return out;
 }
 
+/** What each column is good for, decided from the values, never from its name.
+    Shared by the file reader and by the shared-link reader. */
+export function columnRoles(columns) {
+  for (const col of columns) {
+    let role = 'other';
+    if (col.type === 'date' && col.distinct > 1) role = 'date';
+    else if (col.type === 'number' && !col.idLike && col.distinct > 2) role = 'measure';
+    else if (col.type === 'number') role = col.idLike ? 'id' : 'number';
+    else if (col.boolish && !col.mostlyEmpty) role = 'category';
+    else if (col.distinct > 1 && col.distinct <= 40 && !col.mostlyEmpty) role = 'category';
+    else if (col.allUnique && col.avgLen <= 40) role = 'id';
+    else if (col.distinct > 1 && col.distinct <= 1000 && col.avgLen <= 40 && !col.mostlyEmpty) role = 'highcard';
+    else if (col.distinct > 1 && !col.mostlyEmpty) role = 'text';
+    col.role = role;
+  }
+  return columns;
+}
+
 /** Turn a header + rows into a dataset with typed columns. */
 export function buildDataset(rawHeader, rawRows, meta = {}) {
   const width = rawHeader.length;
@@ -423,14 +441,26 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
     }
   }
 
-  // one pass for distinct counts, min / max / sum
+  // one pass for distinct counts, min / max / sum, and the facts the
+  // dashboard uses to decide what a column is good for
+  const BOOLISH = new Set(['true', 'false', 'yes', 'no', 'y', 'n', '0', '1', 'نعم', 'لا', 'صح', 'غلط', 'نعم ', 'لا ']);
   for (const col of columns) {
     const seen = new Set();
     let min = Infinity, max = -Infinity, sum = 0, n = 0;
+    let ints = 0, nonEmpty = 0, negatives = 0, boolish = 0, chars = 0;
     for (const r of rows) {
       const v = r[col.index];
       if (v == null) continue;
+      nonEmpty++;
       seen.add(v);
+      if (col.type === 'number') {
+        if (Number.isInteger(v)) ints++;
+        if (v < 0) negatives++;
+      }
+      if (col.type === 'text') {
+        chars += String(v).length;
+        if (BOOLISH.has(String(v).trim().toLowerCase())) boolish++;
+      }
       if (col.type === 'number' || col.type === 'date') {
         if (v < min) min = v;
         if (v > max) max = v;
@@ -438,8 +468,19 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
       }
     }
     col.distinct = seen.size;
+    col.nonEmpty = nonEmpty;
+    col.missingRatio = rows.length ? (rows.length - nonEmpty) / rows.length : 1;
+    col.mostlyEmpty = rows.length > 0 && nonEmpty > 0 && col.missingRatio > 0.6;
+    col.allUnique = nonEmpty > 0 && seen.size === nonEmpty;
+    // a label that never repeats and is a whole number is an id, not something to sum
+    col.idLike = col.type === 'number' && col.allUnique && ints === nonEmpty && nonEmpty >= 10;
+    col.boolish = col.type === 'text' && seen.size <= 3 && boolish === nonEmpty && nonEmpty > 0;
+    col.negatives = negatives;
+    col.avgLen = col.type === 'text' && nonEmpty ? chars / nonEmpty : 0;
     if (n) { col.min = min; col.max = max; col.sum = sum; col.count = n; }
   }
+
+  columnRoles(columns);
 
   // a column with nothing in it only clutters the dashboard
   const keep = columns.filter((c) => c.distinct > 0);
