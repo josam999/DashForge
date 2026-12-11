@@ -9,11 +9,11 @@ const AR = {
     `أفضل منتج: ${best} بـ ${bestVal}، وأقل منتج: ${worst} بـ ${worstVal}.`,
   rep: (best, bestVal, worst, worstVal) =>
     `أحسن مندوب: ${best} بـ ${bestVal}، وأقل واحد: ${worst} بـ ${worstVal}.`,
-  trendUp: (measure, pct, first, last, unit) =>
-    `الاتجاه طالع: ${measure} زاد ${pct}% من ${first} إلى ${last}${unit} على مدى الفترة.`,
-  trendDown: (measure, pct, first, last, unit) =>
-    `الاتجاه نازل: ${measure} قل ${pct}% من ${first} إلى ${last}${unit} على مدى الفترة.`,
-  trendFlat: (measure, pct) => `الاتجاه ثابت تقريبًا: ${measure} اتغيّر ${pct}% بس على مدى الفترة.`,
+  trendUp: (measure, rate, per, first, last) =>
+    `الاتجاه طالع: ${measure} بيزيد بمعدل ${rate} كل ${per}، ومن ${first} لـ ${last} على مدى الفترة.`,
+  trendDown: (measure, rate, per, first, last) =>
+    `الاتجاه نازل: ${measure} بينزل بمعدل ${rate} كل ${per}، ومن ${first} لـ ${last} على مدى الفترة.`,
+  trendFlat: (measure, rate, per) => `الاتجاه ثابت تقريبًا: ${measure} بيتغيّر بمعدل ${rate} كل ${per} بس.`,
   peak: (label, value) => `أعلى فترة كانت ${label} بـ ${value}.`,
   biggest: (value, where) => `أكبر عملية واحدة ${value}${where}.`,
   topShare: (name, share, value) => `${name} لوحده ${share}% من الإجمالي (${value}).`,
@@ -34,11 +34,11 @@ const EN = {
     `Best product: ${best} at ${bestVal}. Weakest: ${worst} at ${worstVal}.`,
   rep: (best, bestVal, worst, worstVal) =>
     `Best rep: ${best} at ${bestVal}. Weakest: ${worst} at ${worstVal}.`,
-  trendUp: (measure, pct, first, last, unit) =>
-    `Trend is up: ${measure} rose ${pct}% from ${first} to ${last}${unit} across the period.`,
-  trendDown: (measure, pct, first, last, unit) =>
-    `Trend is down: ${measure} fell ${pct}% from ${first} to ${last}${unit} across the period.`,
-  trendFlat: (measure, pct) => `Trend is flat: ${measure} moved only ${pct}% across the period.`,
+  trendUp: (measure, rate, per, first, last) =>
+    `Trend is up: ${measure} gains about ${rate} per ${per}, from ${first} to ${last} across the period.`,
+  trendDown: (measure, rate, per, first, last) =>
+    `Trend is down: ${measure} loses about ${rate} per ${per}, from ${first} to ${last} across the period.`,
+  trendFlat: (measure, rate, per) => `Trend is flat: ${measure} moves about ${rate} per ${per}.`,
   peak: (label, value) => `The peak period was ${label} at ${value}.`,
   biggest: (value, where) => `Biggest single transaction: ${value}${where}.`,
   topShare: (name, share, value) => `${name} alone is ${share}% of the total (${value}).`,
@@ -197,17 +197,27 @@ export function buildInsights(ds, rows, lang = 'ar') {
       }
       const series = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
       if (series.length >= 2) {
-        const first = series[0][1], last = series[series.length - 1][1];
-        const pct = first !== 0 ? Math.round(((last - first) / Math.abs(first)) * 100) : null;
+        // a straight line through the periods, so one odd month cannot fake a trend
+        const n = series.length;
+        const xs = series.map((_, i) => i);
+        const ys = series.map((s) => s[1]);
+        const mx = xs.reduce((a, b) => a + b, 0) / n;
+        const my = ys.reduce((a, b) => a + b, 0) / n;
+        let num = 0, den = 0;
+        for (let i = 0; i < n; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+        const slope = den ? num / den : 0;
+        const fittedFirst = my + slope * (0 - mx);
+        const fittedLast = my + slope * (n - 1 - mx);
+        const change = fittedFirst !== 0 ? ((fittedLast - fittedFirst) / Math.abs(fittedFirst)) * 100 : null;
         const label = (ms) => fmtBucket(ms, mode, lang);
-        if (pct == null) {
-          out.push({ key: 'trend', text: L.peak(label(series[series.length - 1][0]), fmt(last, lang, unit)) });
-        } else if (pct > 3) {
-          out.push({ key: 'trend', text: L.trendUp(measure.name, Math.abs(pct), fmt(first, lang, unit), fmt(last, lang, unit), '') });
-        } else if (pct < -3) {
-          out.push({ key: 'trend', text: L.trendDown(measure.name, Math.abs(pct), fmt(first, lang, unit), fmt(last, lang, unit), '') });
+        const perName = mode === 'year' ? (lang === 'ar' ? 'سنة' : 'year') : mode === 'month' ? (lang === 'ar' ? 'شهر' : 'month') : (lang === 'ar' ? 'يوم' : 'day');
+        const rate = fmt(Math.abs(slope), lang, unit);
+        if (change != null && change > 5) {
+          out.push({ key: 'trend', text: L.trendUp(measure.name, rate, perName, fmt(fittedFirst, lang, unit), fmt(fittedLast, lang, unit)) });
+        } else if (change != null && change < -5) {
+          out.push({ key: 'trend', text: L.trendDown(measure.name, rate, perName, fmt(fittedFirst, lang, unit), fmt(fittedLast, lang, unit)) });
         } else {
-          out.push({ key: 'trend', text: L.trendFlat(measure.name, Math.abs(pct)) });
+          out.push({ key: 'trend', text: L.trendFlat(measure.name, rate, perName) });
         }
         const peak = series.reduce((a, b) => (b[1] > a[1] ? b : a), series[0]);
         out.push({ key: 'peak', text: L.peak(label(peak[0]), fmt(peak[1], lang, unit)) });

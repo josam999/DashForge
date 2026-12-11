@@ -146,6 +146,26 @@ const T = {
   insightsNote: { ar: 'كل جملة محسوبة من صفوف الملف، والرقم اللي بتبنيه معاها.', en: 'Every line is computed from the rows, with the number it rests on.' },
   moveUp: { ar: 'قدّم الرسم', en: 'Move chart earlier' },
   moveDown: { ar: 'أخّر الرسم', en: 'Move chart later' },
+  publishedAt: { ar: 'اتنشر', en: 'published' },
+  noCompare: { ar: 'مفيش عمود تاريخ، فمفيش مقارنة بالفترة اللي فاتت', en: 'no date column, so no comparison with the previous period' },
+  noPrevious: { ar: 'مفيش فترة سابقة كافية للمقارنة', en: 'not enough earlier data to compare' },
+  vsPrev: { ar: 'مقابل الفترة اللي فاتت', en: 'vs the previous period' },
+  vsFirstHalf: { ar: 'مقابل نص الفترة الأول', en: 'vs the first half' },
+  last30: { ar: 'آخر 30 يوم', en: 'last 30 days' },
+  last90: { ar: 'آخر 90 يوم', en: 'last 90 days' },
+  allTime: { ar: 'كل الفترة', en: 'all time' },
+  searchShort: { ar: 'دوّر…', en: 'search…' },
+  moreFilters: { ar: 'فلاتر الأعمدة', en: 'column filters' },
+  trendTitle: { ar: 'الاتجاه على الوقت', en: 'Trend over time' },
+  detailTitle: { ar: 'تفاصيل الصفوف', en: 'Row detail' },
+  perPage: { ar: 'لكل صفحة', en: 'per page' },
+  sortBy: { ar: 'ترتيب حسب', en: 'sort by' },
+  totals: { ar: 'الإجمالي', en: 'Total' },
+  prevPage: { ar: 'السابق', en: 'Previous' },
+  nextPage: { ar: 'التالي', en: 'Next' },
+  pageOf: { ar: 'صفحة {a} من {b}', en: 'page {a} of {b}' },
+  customCharts: { ar: 'رسوم إضافية', en: 'Extra charts' },
+  loadingHint: { ar: 'بيتجهّز…', en: 'getting it ready…' },
 };
 
 function t(key) {
@@ -175,6 +195,7 @@ const state = {
   selfLink: null,
   inline: false,
   hostUsed: null,
+  table: { page: 0, size: 25, sort: { key: null, dir: 'desc' } },
 };
 
 function readPublished() {
@@ -202,9 +223,13 @@ function activeFilterCount() {
 }
 
 export function filteredRows() {
+  return filterRows(state.filters);
+}
+
+export function filterRows(filters) {
   const ds = state.ds;
   if (!ds) return [];
-  const { cat, date, num, q } = state.filters;
+  const { cat, date, num, q } = filters;
   const ql = q.trim().toLowerCase();
   const textIdx = ds.columns.filter((c) => c.type === 'text').map((c) => c.index);
   return ds.rows.filter((r) => {
@@ -705,10 +730,17 @@ function noticeHtml() {
   return `<div class="msg ${state.notice.type}" role="status">${esc(state.notice.text)}</div>`;
 }
 
+function skeletonHtml() {
+  return `<section class="card">
+    <div class="skelTitle"></div>
+    <div class="skelKpis">${'<div class="skelKpi"></div>'.repeat(4)}</div>
+    <div class="skelChart"></div>
+    <p class="meta" style="margin-top:10px">${esc(state.lang === 'ar' ? 'بيقرا الملف على جهازك…' : 'Reading the file on your device…')}</p>
+  </section>`;
+}
+
 function editorHtml() {
-  if (state.reading) {
-    return `<section class="panel"><h2>${esc(t('loading'))}</h2><p class="hint">${esc(state.lang === 'ar' ? 'بيقرا الملف على جهازك…' : 'Reading the file on your device…')}</p></section>`;
-  }
+  if (state.reading) return skeletonHtml();
   if (state.sheets) return sheetPickerHtml();
   if (!state.ds) return uploadHtml();
   return dashboardHtml();
@@ -779,147 +811,404 @@ function previewHtml() {
   </section>`;
 }
 
-function filtersHtml() {
+/* ========== dashboard rendering, BI layout ========== */
+
+const MEASURE_OK = (c) => c.type === 'number' && c.distinct > 2;
+
+function dateCol() {
+  return state.ds ? state.ds.columns.filter((c) => c.type === 'date' && c.min != null).sort((a, b) => b.distinct - a.distinct)[0] || null : null;
+}
+
+function primaryMeasure() {
+  if (!state.ds) return null;
+  const nums = state.ds.columns.filter(MEASURE_OK);
+  const totals = nums.filter((c) => !looksLikeRate(c.name)).sort((a, b) => (b.sum || 0) - (a.sum || 0));
+  return totals[0] || nums[0] || null;
+}
+
+function catColumns(max = 6) {
+  if (!state.ds) return [];
+  return state.ds.columns.filter((c) => c.type === 'text' && c.distinct > 1 && c.distinct <= 40).slice(0, max);
+}
+
+function fmtDay(ms) {
+  try {
+    return new Intl.DateTimeFormat(state.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
+  } catch { return new Date(ms).toISOString().slice(0, 10); }
+}
+
+function fmtWhen(ts) {
+  const mins = Math.round((Date.now() - ts) / 60000);
+  if (state.lang === 'ar') {
+    if (mins < 1) return 'الآن';
+    if (mins < 60) return `من ${mins} دقيقة`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `من ${hrs} ساعة`;
+    return fmtDay(ts);
+  }
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} h ago`;
+  return fmtDay(ts);
+}
+
+function fmtCell(col, v) {
+  if (v == null) return '—';
+  if (col.type === 'date') return fmtDay(v);
+  if (col.type === 'number') return fmtNum(v, locale(), false, col.unit);
+  const s = String(v);
+  return s.length > 42 ? s.slice(0, 41) + '…' : s;
+}
+
+/* ---------- header bar ---------- */
+
+function headerBarHtml() {
   const ds = state.ds;
-  const f = state.filters;
-  const catCols = ds.columns.filter((c) => c.type === 'text' && c.distinct > 1 && c.distinct <= 40);
-  const dateCols = ds.columns.filter((c) => c.type === 'date' && c.min != null);
-  const numCols = ds.columns.filter((c) => c.type === 'number' && c.distinct > 6 && c.min != null);
-  if (!catCols.length && !dateCols.length && !numCols.length) return '';
-
-  const catBlock = catCols.map((c) => {
-    const counts = new Map();
-    for (const r of ds.rows) {
-      const v = r[c.index];
-      const k = v == null ? '__empty' : String(v);
-      counts.set(k, (counts.get(k) || 0) + 1);
-    }
-    const vals = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14);
-    const sel = f.cat[c.key] || [];
-    return `<div class="fblock">
-      <div class="flabel">${esc(c.name)}</div>
-      <div class="chips">
-        ${vals.map(([v, n]) => {
-          const on = sel.includes(v);
-          return `<button class="chip ${on ? 'on' : ''}" data-act="cat" data-key="${c.key}" data-val="${esc(v)}" aria-pressed="${on}">${esc(v === '__empty' ? (state.lang === 'ar' ? '(فاضي)' : '(empty)') : v)} <span class="cnt">${n}</span></button>`;
-        }).join('')}
+  const dc = dateCol();
+  const range = dc ? `${fmtDay(dc.min)} — ${fmtDay(dc.max)}` : '';
+  const published = state.share?.created ? `${t('publishedAt')} ${fmtWhen(state.share.created)}` : t('unpublished');
+  return `<section class="dashHeader">
+    <div class="dhLeft">
+      <h1 class="dhTitle">${esc(state.title || ds.name || 'Dashboard')}</h1>
+      <div class="dhMeta">
+        <span class="dhChip">${num(ds.rowCount)} ${esc(t('rows'))}</span>
+        ${range ? `<span class="dhChip">${esc(range)}</span>` : ''}
+        <span class="dhChip ghost modeChip">${esc(state.mode === 'viewer' ? t('readOnly') : t('editorBadge'))}</span>
+        <span class="dhChip ghost">${esc(published)}</span>
       </div>
-    </div>`;
-  }).join('');
-
-  const dateBlock = dateCols.map((c) => {
-    const fv = f.date[c.key] || {};
-    const iso = (ms) => (ms == null ? '' : new Date(ms).toISOString().slice(0, 10));
-    return `<div class="fblock">
-      <div class="flabel">${esc(c.name)}</div>
-      <div class="daterow">
-        <label class="dinput"><span>${esc(t('from'))}</span><input type="date" data-act="date-from" data-key="${c.key}" value="${iso(fv.from)}"></label>
-        <label class="dinput"><span>${esc(t('to'))}</span><input type="date" data-act="date-to" data-key="${c.key}" value="${iso(fv.to)}"></label>
-      </div>
-    </div>`;
-  }).join('');
-
-  const numBlock = numCols.slice(0, 4).map((c) => {
-    const fv = f.num[c.key] || {};
-    return `<div class="fblock">
-      <div class="flabel">${esc(c.name)}</div>
-      <div class="daterow">
-        <label class="dinput"><span>${esc(t('from'))}</span><input type="number" inputmode="decimal" data-act="num-min" data-key="${c.key}" value="${fv.min ?? ''}" placeholder="${fmtNum(c.min, locale(), true)}"></label>
-        <label class="dinput"><span>${esc(t('to'))}</span><input type="number" inputmode="decimal" data-act="num-max" data-key="${c.key}" value="${fv.max ?? ''}" placeholder="${fmtNum(c.max, locale(), true)}"></label>
-      </div>
-    </div>`;
-  }).join('');
-
-  return `<section class="panel filters">
-    <div class="hrow">
-      <h2>${esc(t('filters'))} ${activeFilterCount() ? `<span class="countPill">${activeFilterCount()}</span>` : ''}</h2>
-      <button class="btn ghost small" data-act="clear-filters">${esc(t('clearFilters'))}</button>
     </div>
-    <input class="search" type="search" data-act="q" value="${esc(f.q)}" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}">
-    ${catBlock}${dateBlock}${numBlock}
+    <div class="dhActions">
+      ${state.mode === 'editor' ? `
+        <button class="btn primary" data-act="publish" ${state.busy ? 'disabled' : ''}>${esc(state.busy ? t('publishing') : t('publish'))}</button>
+        <button class="btn" data-act="self-link">${esc(t('selfLink'))}</button>
+        <button class="btn ghost" data-act="change-file">${esc(t('changeFile'))}</button>` : ''}
+    </div>
   </section>`;
 }
 
-function kpisHtml(rows) {
-  if (!state.kpis.length) return '';
-  return `<section class="kpis">${state.kpis.map((k) => {
-    const v = k.measure ? kpiValue(state.ds, rows, k) : { value: rows.length, unit: '', label: t('rowsCount') };
-    const aggName = { sum: t('aggSum'), avg: t('aggAvg'), count: t('aggCount'), min: t('aggMin'), max: t('aggMax') }[v.agg || k.agg] || '';
-    return `<div class="kpi">
-      <div class="kpiLabel">${esc(k.title || v.label)}${aggName ? ` · ${esc(aggName)}` : ''}</div>
-      <div class="kpiVal">${esc(fmtNum(v.value, locale(), false, v.unit))}</div>
-    </div>`;
+/* ---------- filter rail ---------- */
+
+function filtersHtml() {
+  const ds = state.ds;
+  const f = state.filters;
+  const dc = dateCol();
+  const cats = catColumns(6);
+  const iso = (ms) => (ms == null ? '' : new Date(ms).toISOString().slice(0, 10));
+  const df = dc ? (f.date[dc.key] || {}) : {};
+
+  const catSelects = cats.map((c) => {
+    const sel = (f.cat[c.key] || [])[0] || '';
+    const values = [];
+    const seen = new Set();
+    for (const r of ds.rows) {
+      const v = r[c.index];
+      if (v == null) continue;
+      const s = String(v);
+      if (!seen.has(s)) { seen.add(s); values.push(s); }
+    }
+    values.sort((a, b) => a.localeCompare(b, state.lang === 'ar' ? 'ar' : 'en'));
+    return `<label class="railField">
+      <span>${esc(c.name)}</span>
+      <select data-act="cat-select" data-key="${c.key}">
+        <option value="">${esc(t('all'))}</option>
+        ${values.map((v) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(v.length > 28 ? v.slice(0, 27) + '…' : v)}</option>`).join('')}
+      </select>
+    </label>`;
+  }).join('');
+
+  return `<aside class="rail" aria-label="${esc(t('filters'))}">
+    <div class="railHead">
+      <h2>${esc(t('filters'))}${activeFilterCount() ? `<span class="countPill">${activeFilterCount()}</span>` : ''}</h2>
+      <button class="linkBtn" data-act="clear-filters">${esc(t('clearFilters'))}</button>
+    </div>
+    ${dc ? `<div class="railGroup">
+      <div class="railLabel">${esc(dc.name)}</div>
+      <div class="railDates">
+        <label><span>${esc(t('from'))}</span><input type="date" data-act="date-from" data-key="${dc.key}" value="${iso(df.from)}"></label>
+        <label><span>${esc(t('to'))}</span><input type="date" data-act="date-to" data-key="${dc.key}" value="${iso(df.to)}"></label>
+      </div>
+      <div class="quickRange">
+        <button class="chip small" data-act="quick-range" data-days="30">${esc(t('last30'))}</button>
+        <button class="chip small" data-act="quick-range" data-days="90">${esc(t('last90'))}</button>
+        <button class="chip small" data-act="quick-range" data-days="0">${esc(t('allTime'))}</button>
+      </div>
+    </div>` : ''}
+    ${catSelects ? `<details class="railMore" ${window.innerWidth > 860 ? 'open' : ''}>
+      <summary>${esc(t('moreFilters'))} <span class="countPill ghost">${catColumns(6).length}</span></summary>
+      <div class="railGroup">${catSelects}</div>
+    </details>` : ''}
+    <label class="railField railSearch">
+      <span>${esc(t('search'))}</span>
+      <input type="search" data-act="q" value="${esc(f.q)}" placeholder="${esc(t('searchShort'))}">
+    </label>
+  </aside>`;
+}
+
+/* ---------- KPI cards with period comparison ---------- */
+
+function periodWindow(rows) {
+  const dc = dateCol();
+  if (!dc) return null;
+  let start = Infinity, end = -Infinity;
+  for (const r of rows) {
+    const v = r[dc.index];
+    if (v == null) continue;
+    if (v < start) start = v;
+    if (v > end) end = v;
+  }
+  if (!Number.isFinite(start) || end <= start) return null;
+  return { start, end, len: end - start, col: dc };
+}
+
+function previousRows(win) {
+  const f = { ...state.filters, date: {} };
+  const base = filterRows(f);
+  const from = win.start - win.len - 86400000;
+  const to = win.start - 1;
+  const col = win.col;
+  return base.filter((r) => {
+    const v = r[col.index];
+    return v != null && v >= from && v <= to;
+  });
+}
+
+function aggValue(rows, spec) {
+  if (!spec.measure) return rows.length;
+  const col = state.ds.columns.find((c) => c.key === spec.measure);
+  if (!col) return null;
+  const vals = [];
+  for (const r of rows) { const v = r[col.index]; if (v != null && Number.isFinite(v)) vals.push(v); }
+  if (!vals.length) return null;
+  const agg = spec.agg || 'sum';
+  if (agg === 'count') return vals.length;
+  if (agg === 'avg') return vals.reduce((a, b) => a + b, 0) / vals.length;
+  if (agg === 'min') return Math.min(...vals);
+  if (agg === 'max') return Math.max(...vals);
+  return vals.reduce((a, b) => a + b, 0);
+}
+
+function kpiCardsHtml(rows) {
+  if (!state.ds) return '';
+  const win = periodWindow(rows);
+  let prevRows = win ? previousRows(win) : null;
+  let basis = 'previous';
+  if (win && (!prevRows || prevRows.length < 3)) {
+    // nothing before this range: compare the second half of the range with the first
+    const mid = win.start + win.len / 2;
+    const col = win.col;
+    const first = rows.filter((r) => r[col.index] != null && r[col.index] < mid);
+    const second = rows.filter((r) => r[col.index] != null && r[col.index] >= mid);
+    if (first.length >= 3 && second.length >= 3) { prevRows = first; basis = 'halves'; }
+    else prevRows = null;
+  }
+  const specs = state.kpis.length ? state.kpis : [];
+  return `<section class="kpiGrid">${specs.map((k) => {
+    const col = k.measure ? state.ds.columns.find((c) => c.key === k.measure) : null;
+    const cur = aggValue(rows, k);
+    const prev = prevRows ? aggValue(prevRows, k) : null;
+    const aggName = { sum: t('aggSum'), avg: t('aggAvg'), count: t('aggCount'), min: t('aggMin'), max: t('aggMax') }[k.agg || (col ? 'sum' : 'count')] || '';
+    let delta = '';
+    if (!win) {
+      delta = `<div class="kpiDelta muted">${esc(t('noCompare'))}</div>`;
+    } else if (prev == null || cur == null || prev === 0) {
+      delta = `<div class="kpiDelta muted">${esc(t('noPrevious'))}</div>`;
+    } else {
+      const pct = ((cur - prev) / Math.abs(prev)) * 100;
+      const up = pct >= 0;
+      delta = `<div class="kpiDelta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(fmtNum(Math.abs(pct), locale(), false))}% <span>${esc(basis === 'halves' ? t('vsFirstHalf') : t('vsPrev'))}</span></div>`;
+    }
+    return `<article class="kpiCard">
+      <div class="kpiLabel">${esc(k.title || (col ? col.name : t('rowsCount')))}${aggName ? `<span class="kpiAgg">${esc(aggName)}</span>` : ''}</div>
+      <div class="kpiValue">${esc(fmtNum(cur, locale(), false, col && col.unit))}</div>
+      ${delta}
+    </article>`;
   }).join('')}</section>`;
 }
+
+/* ---------- dominant trend ---------- */
+
+function trendHtml(rows) {
+  const dc = dateCol();
+  const m = primaryMeasure();
+  if (!dc || !m) return '';
+  const spec = { id: 'trend', type: 'area', dim: dc.key, measure: m.key, agg: 'sum', title: `${m.name} · ${dc.name}`, axisTitles: true };
+  return `<section class="card chartWide">
+    <div class="cardHead">
+      <h2>${esc(t('trendTitle'))}</h2>
+      <span class="cardSub">${esc(m.name)} · ${esc(dc.name)}</span>
+    </div>
+    <div class="chartBody" data-chart-body="trend"></div>
+  </section>`;
+}
+
+/* ---------- ranked bars ---------- */
+
+function rankedSpecs() {
+  const m = primaryMeasure();
+  const cats = catColumns(4);
+  const out = [];
+  for (const c of cats) {
+    out.push({ id: 'rank-' + c.key, type: 'hbar', dim: c.key, measure: m ? m.key : null, agg: m ? 'sum' : 'count', limit: 8, sort: 'desc', others: true, title: c.name, measureName: m ? m.name : t('rowsCount') });
+    if (out.length === 2) break;
+  }
+  return out;
+}
+
+function rankedHtml() {
+  const specs = rankedSpecs();
+  if (!specs.length) return '';
+  return `<div class="rankGrid">${specs.map((s) => `<section class="card">
+    <div class="cardHead"><h2>${esc(s.title)}</h2><span class="cardSub">${esc(s.measureName)}</span></div>
+    <div class="chartBody" data-chart-body="${s.id}"></div>
+  </section>`).join('')}</div>`;
+}
+
+/* ---------- detail table ---------- */
+
+function sortedTableRows(rows) {
+  const { key, dir } = state.table.sort;
+  if (!key) return rows;
+  const col = state.ds.columns.find((c) => c.key === key);
+  if (!col) return rows;
+  const out = rows.slice();
+  out.sort((a, b) => {
+    const x = a[col.index], y = b[col.index];
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;
+    if (y == null) return -1;
+    if (col.type === 'number' || col.type === 'date') return dir === 'asc' ? x - y : y - x;
+    return dir === 'asc' ? String(x).localeCompare(String(y), 'ar') : String(y).localeCompare(String(x), 'ar');
+  });
+  return out;
+}
+
+function tableHtml(rows) {
+  const ds = state.ds;
+  const cols = ds.columns;
+  const sorted = sortedTableRows(rows);
+  const size = state.table.size;
+  const pages = Math.max(1, Math.ceil(sorted.length / size));
+  const page = Math.min(state.table.page, pages - 1);
+  const slice = sorted.slice(page * size, page * size + size);
+  const arrow = (k) => (state.table.sort.key === k ? (state.table.sort.dir === 'asc' ? ' ↑' : ' ↓') : '');
+  const totals = cols.map((c) => {
+    if (c.type !== 'number') return '';
+    let s = 0, n = 0;
+    for (const r of rows) { const v = r[c.index]; if (v != null && Number.isFinite(v)) { s += v; n++; } }
+    return n ? fmtNum(s, locale(), false, c.unit) : '';
+  });
+  return `<section class="card tableCard">
+    <div class="cardHead">
+      <h2>${esc(t('detailTitle'))}</h2>
+      <div class="tableTools">
+        <label class="miniSelect"><span>${esc(t('perPage'))}</span>
+          <select data-act="table-size">
+            ${[10, 25, 50, 100].map((n) => `<option value="${n}" ${size === n ? 'selected' : ''}>${n}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="tableScroll">
+      <table class="dataTable">
+        <thead><tr>
+          ${cols.map((c) => `<th class="sortable ${state.table.sort.key === c.key ? 'active' : ''} ${c.type === 'number' || c.type === 'date' ? 'num' : ''}"
+              data-act="sort-table" data-key="${c.key}" title="${esc(t('sortBy'))} ${esc(c.name)}">${esc(c.name)}${arrow(c.key)}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${slice.map((r) => `<tr>${cols.map((c) => `<td class="${c.type === 'number' || c.type === 'date' ? 'num' : ''}">${esc(fmtCell(c, r[c.index]))}</td>`).join('')}</tr>`).join('')}
+        </tbody>
+        <tfoot><tr>
+          ${cols.map((c, i) => `<td class="${c.type === 'number' ? 'num' : ''}">${i === 0 ? esc(t('totals')) : totals[i]}</td>`).join('')}
+        </tr></tfoot>
+      </table>
+    </div>
+    <div class="pager">
+      <button class="btn small" data-act="table-page" data-dir="-1" ${page === 0 ? 'disabled' : ''}>${esc(t('prevPage'))}</button>
+      <span class="pageInfo">${esc(t('pageOf').replace('{a}', String(page + 1)).replace('{b}', String(pages)))}</span>
+      <button class="btn small" data-act="table-page" data-dir="1" ${page >= pages - 1 ? 'disabled' : ''}>${esc(t('nextPage'))}</button>
+    </div>
+  </section>`;
+}
+
+/* ---------- insights ---------- */
 
 function insightsHtml(rows) {
   if (!state.ds) return '';
   const items = buildInsights(state.ds, rows, state.lang);
-  return `<section class="panel insights">
-    <div class="hrow"><h2>${esc(t('insightsTitle'))}</h2></div>
+  return `<section class="card insights">
+    <div class="cardHead"><h2>${esc(t('insightsTitle'))}</h2><span class="cardSub">${esc(t('insightsNote'))}</span></div>
     <ul class="insightList">
       ${items.map((i) => `<li class="${i.dim ? 'muted' : ''}">${esc(i.text)}</li>`).join('')}
     </ul>
-    <p class="meta">${esc(t('insightsNote'))}</p>
   </section>`;
 }
 
+/* ---------- custom charts ---------- */
+
 function chartsHtml() {
-  if (!state.charts.length) {
-    return `<section class="panel empty"><p class="hint">${esc(state.ds.columns.some((c) => c.type === 'number') ? t('noNumeric') : t('emptyChart'))}</p></section>`;
-  }
-  return `<section class="chartGrid">${state.charts.map((c) => `
-    <article class="chartCard" data-chart="${c.id}">
-      <div class="chartHead">
-        <h3>${esc(c.title || colName(c.dim) || c.type)}</h3>
-        ${state.mode === 'editor' ? `<div class="chartBtns">
-          <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="-1" title="${esc(t('moveUp'))}" aria-label="${esc(t('moveUp'))}">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
-          </button>
-          <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="1" title="${esc(t('moveDown'))}" aria-label="${esc(t('moveDown'))}">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0 6-6m-6 6-6-6"/></svg>
-          </button>
-          <button class="iconBtn" data-act="edit-chart" data-id="${c.id}" title="${esc(t('editChart'))}" aria-label="${esc(t('editChart'))}">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-          </button>
-          <button class="iconBtn danger" data-act="del-chart" data-id="${c.id}" title="${esc(t('remove'))}" aria-label="${esc(t('remove'))}">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
-          </button>
-        </div>` : ''}
-      </div>
-      <div class="chartBody" data-chart-body="${c.id}"></div>
-    </article>`).join('')}</section>`;
+  if (!state.charts.length) return '';
+  return `<section class="card">
+    <div class="cardHead">
+      <h2>${esc(t('customCharts'))}</h2>
+      <div class="cardTools"><button class="btn small" data-act="add-chart">${esc(t('addChart'))}</button></div>
+    </div>
+    <div class="chartGrid">${state.charts.map((c) => `
+      <article class="chartCard" data-chart="${c.id}">
+        <div class="chartHead">
+          <h3>${esc(c.title || colName(c.dim) || c.type)}</h3>
+          ${state.mode === 'editor' ? `<div class="chartBtns">
+            <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="-1" title="${esc(t('moveUp'))}" aria-label="${esc(t('moveUp'))}">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+            </button>
+            <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="1" title="${esc(t('moveDown'))}" aria-label="${esc(t('moveDown'))}">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0 6-6m6 6-6-6"/></svg>
+            </button>
+            <button class="iconBtn" data-act="edit-chart" data-id="${c.id}" title="${esc(t('editChart'))}" aria-label="${esc(t('editChart'))}">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button class="iconBtn danger" data-act="del-chart" data-id="${c.id}" title="${esc(t('remove'))}" aria-label="${esc(t('remove'))}">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+            </button>
+          </div>` : ''}
+        </div>
+        <div class="chartBody" data-chart-body="${c.id}"></div>
+      </article>`).join('')}</div>
+  </section>`;
 }
+
+/* ---------- share blocks ---------- */
 
 function publishedHtml() {
   const list = state.published;
-  return `<section class="panel">
-    <div class="hrow"><h2>${esc(t('myLinks'))}</h2></div>
-    ${list.length ? `<div class="pubList">${list.map((p) => `
+  if (!list.length) return '';
+  return `<section class="card">
+    <div class="cardHead"><h2>${esc(t('myLinks'))}</h2></div>
+    <div class="pubList">${list.map((p) => `
       <div class="pubRow">
         <div class="pubInfo">
           <div class="pubTitle">${esc(p.title || p.id)}</div>
           <div class="pubUrl" dir="ltr">${esc(p.url)}</div>
-          <div class="meta">${(p.rows || 0).toLocaleString(nfLocale())} ${esc(t('rows'))}</div>
+          <div class="meta">${num(p.rows || 0)} ${esc(t('rows'))}${p.host ? ` · ${esc(hostLabel(p.host))}` : ''}</div>
         </div>
         <div class="pubBtns">
           <a class="btn small" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(t('open'))}</a>
           <button class="btn small" data-act="copy" data-url="${esc(p.url)}">${esc(t('copy'))}</button>
           <button class="btn small danger" data-act="del-share" data-id="${p.id}">${esc(t('deleteLink'))}</button>
         </div>
-      </div>`).join('')}</div>` : `<p class="hint">${esc(t('noLinks'))}</p>`}
+      </div>`).join('')}</div>
   </section>`;
 }
 
 function shareResultHtml() {
   if (!state.share) return '';
-  return `<section class="panel shareBox">
-    <h2>${esc(t('publishDone'))}</h2>
+  return `<section class="card shareBox">
+    <div class="cardHead"><h2>${esc(t('publishDone'))}</h2>${state.share.host ? `<span class="cardSub">${esc(hostLabel(state.share.host))}</span>` : ''}</div>
     <div class="linkRow">
       <input class="link" dir="ltr" readonly value="${esc(state.share.url)}" id="shareUrl">
       <button class="btn primary" data-act="copy" data-url="${esc(state.share.url)}">${esc(t('copy'))}</button>
     </div>
-    <p class="meta">${esc(t('readOnlyNote'))}${state.share.host ? ` · ${esc(hostLabel(state.share.host))}` : ''}</p>
+    <p class="meta">${esc(t('readOnlyNote'))}</p>
     <div class="row">
       <a class="btn" href="${esc(state.share.url)}" target="_blank" rel="noopener">${esc(t('open'))}</a>
       <button class="btn danger" data-act="del-share" data-id="${state.share.id}">${esc(t('deleteLink'))}</button>
@@ -929,83 +1218,104 @@ function shareResultHtml() {
 
 function selfLinkHtml() {
   if (!state.selfLink) return '';
-  return `<section class="panel shareBox alt">
-    <div class="hrow"><h2>${esc(t('selfLinkShort'))}</h2><span class="badge on">${esc(state.lang === 'ar' ? 'مفيش سيرفر' : 'no server')}</span></div>
+  return `<section class="card shareBox alt">
+    <div class="cardHead"><h2>${esc(t('selfLinkShort'))}</h2><span class="cardSub">${esc(state.lang === 'ar' ? 'مفيش سيرفر' : 'no server')}</span></div>
     <div class="linkRow">
       <input class="link" dir="ltr" readonly value="${esc(state.selfLink.url)}" id="selfUrl">
       <button class="btn primary" data-act="copy" data-url="${esc(state.selfLink.url)}">${esc(t('copy'))}</button>
     </div>
-    <p class="meta">${esc(t('selfLinkNote'))} · ${esc(num(Math.round(state.selfLink.bytes / 1024 * 10) / 10))} KB</p>
+    <p class="meta">${esc(t('selfLinkNote'))} · ${esc(num(Math.round((state.selfLink.bytes / 1024) * 10) / 10))} KB</p>
     <div class="row"><a class="btn" href="${esc(state.selfLink.url)}" target="_blank" rel="noopener">${esc(t('open'))}</a></div>
   </section>`;
 }
 
+/* ---------- page assembly ---------- */
+
 function dashboardHtml() {
   const rows = filteredRows();
-  const total = state.ds.rowCount;
   return `
-  <section class="panel topbar">
-    <div class="titleRow">
-      <input class="titleInput" data-act="title" value="${esc(state.title)}" aria-label="${esc(t('publishTitle'))}">
-      <span class="meta">${state.ds.rowCount.toLocaleString(nfLocale())} ${esc(t('rows'))} · ${esc(state.fileName)}</span>
-    </div>
-    <div class="row">
-      <button class="btn primary big" data-act="publish" ${state.busy ? 'disabled' : ''}>${esc(state.busy ? t('publishing') : t('publish'))}</button>
-      <button class="btn big" data-act="self-link">${esc(t('selfLink'))}</button>
-      <button class="btn big" data-act="add-chart">${esc(t('addChart'))}</button>
-      <button class="btn ghost" data-act="change-file">${esc(t('changeFile'))}</button>
-    </div>
-  </section>
+  ${headerBarHtml()}
   ${noticeHtml()}
   ${shareResultHtml()}
   ${selfLinkHtml()}
-  ${previewHtml()}
-  ${filtersHtml()}
-  <div class="row showingRow"><span class="meta">${esc(t('showing'))} ${rows.length.toLocaleString(nfLocale())} ${esc(t('ofRows'))} ${total.toLocaleString(nfLocale())}</span></div>
-  ${kpisHtml(rows)}
-  ${insightsHtml(rows)}
-  ${chartsHtml()}
-  ${publishedHtml()}`;
+  <div class="dashBody">
+    ${filtersHtml()}
+    <div class="dashMain">
+      ${kpiCardsHtml(rows)}
+      ${insightsHtml(rows)}
+      ${trendHtml(rows)}
+      ${rankedHtml()}
+      ${tableHtml(rows)}
+      ${chartsHtml()}
+      <details class="card previewCard">
+        <summary>${esc(t('understood'))}</summary>
+        ${previewTableHtml()}
+      </details>
+      ${publishedHtml()}
+    </div>
+  </div>`;
 }
 
 function viewerHtml() {
   if (state.viewerError) {
-    return `<section class="panel"><h2>${esc(t('readOnly'))}</h2><div class="msg bad">${esc(state.viewerError)}</div></section>`;
+    return `<section class="card"><h2>${esc(t('readOnly'))}</h2><div class="msg bad">${esc(state.viewerError)}</div></section>`;
   }
-  if (!state.ds) {
-    return `<section class="panel"><h2>${esc(t('loading'))}</h2></section>`;
-  }
+  if (!state.ds) return `<section class="card"><h2>${esc(t('loading'))}</h2><p class="hint">${esc(t('loadingHint'))}</p></section>`;
   const rows = filteredRows();
   return `
   <section class="viewerBanner">
     <strong>${esc(t('viewOnlyBannerTitle'))}${state.inline ? ` · ${esc(t('sharedFromLink'))}` : ''}</strong>
-    <span>${esc(state.inline ? t('selfLinkNote') : t('readOnlyNote'))}</span>
+    <span>${esc(state.inline ? t('selfLinkNote') : t('readOnlyNote'))}${state.hostUsed ? ` · ${esc(hostLabel(state.hostUsed.name))}` : ''}</span>
   </section>
-  <section class="panel topbar">
-    <div class="titleRow"><h2 class="viewTitle">${esc(state.title)}</h2></div>
-    <div class="meta">${state.ds.rowCount.toLocaleString(nfLocale())} ${esc(t('rows'))} · ${esc(state.ds.name || '')}</div>
-  </section>
-  ${filtersHtml()}
-  <div class="row showingRow"><span class="meta">${esc(t('showing'))} ${rows.length.toLocaleString(nfLocale())} ${esc(t('ofRows'))} ${state.ds.rowCount.toLocaleString(nfLocale())}</span></div>
-  ${kpisHtml(rows)}
-  ${insightsHtml(rows)}
-  ${chartsHtml()}`;
+  ${headerBarHtml()}
+  <div class="dashBody">
+    ${filtersHtml()}
+    <div class="dashMain">
+      ${kpiCardsHtml(rows)}
+      ${insightsHtml(rows)}
+      ${trendHtml(rows)}
+      ${rankedHtml()}
+      ${tableHtml(rows)}
+      ${chartsHtml()}
+    </div>
+  </div>`;
 }
 
-/* ---------- chart drawing after render ---------- */
+function previewTableHtml() {
+  const ds = state.ds;
+  const typeName = { number: t('typeNumber'), date: t('typeDate'), text: t('typeText') };
+  return `<div class="tableWrap">
+    <table class="cols">
+      <thead><tr><th>${esc(t('colName'))}</th><th>${esc(t('colType'))}</th><th>${esc(t('colMissing'))}</th><th>${esc(t('colDistinct'))}</th><th>${esc(t('colSample'))}</th></tr></thead>
+      <tbody>${ds.columns.map((c) => `<tr>
+        <td class="cname">${esc(c.name)}</td>
+        <td><span class="pill ${c.type}">${esc(typeName[c.type] || c.type)}</span></td>
+        <td class="num">${c.missing ? num(c.missing) : '—'}</td>
+        <td class="num">${num(c.distinct)}</td>
+        <td class="samp">${esc(c.samples.slice(0, 3).join(' · ') || '—')}</td>
+      </tr>`).join('')}</tbody>
+    </table>
+  </div>`;
+}
 
 function drawCharts() {
   if (!state.ds) return;
   const rows = filteredRows();
-  for (const spec of state.charts) {
+  const specs = [];
+  const dc = dateCol();
+  const m = primaryMeasure();
+  if (dc && m) specs.push({ id: 'trend', type: 'area', dim: dc.key, measure: m.key, agg: 'sum', axisTitles: true });
+  specs.push(...rankedSpecs());
+  specs.push(...state.charts);
+  for (const spec of specs) {
     const host = document.querySelector(`[data-chart-body="${spec.id}"]`);
     if (!host) continue;
-    const width = Math.max(280, Math.min(680, host.clientWidth || 340));
-    const height = spec.type === 'hbar'
-      ? Math.max(180, Math.min(320, (spec.limit || 10) * 30 + 20))
+    const width = Math.max(260, Math.min(760, host.clientWidth || 340));
+    const height = spec.id === 'trend' ? 300
+      : spec.type === 'hbar' ? Math.max(200, Math.min(340, ((spec.limit || 8) + 1) * 34 + 24))
       : spec.type === 'pie' ? 300
-      : 220;
-    const { svg, empty } = renderChart(spec, state.ds, rows, { width, height, locale: locale(), otherLabel: state.lang === 'ar' ? 'غيرهم' : 'Other' });
+      : 240;
+    const { svg, empty } = renderChart(spec, state.ds, rows, { width, height, locale: locale(), otherLabel: state.lang === 'ar' ? 'أخرى' : 'Others' });
     host.innerHTML = empty ? `<div class="emptyChart">${esc(t('emptyChart'))}</div>` : svg;
   }
 }
@@ -1148,7 +1458,27 @@ function bind() {
       state.filters.cat[key] = cur.includes(val) ? cur.filter((v) => v !== val) : cur.concat([val]);
       refreshDynamic(); return;
     }
-    if (act === 'clear-filters') { state.filters = { cat: {}, date: {}, num: {}, q: '' }; render(); return; }
+    if (act === 'clear-filters') { state.filters = { cat: {}, date: {}, num: {}, q: '' }; state.table.page = 0; render(); return; }
+    if (act === 'sort-table') {
+      const key = el.dataset.key;
+      const cur = state.table.sort;
+      state.table.sort = { key, dir: cur.key === key && cur.dir === 'desc' ? 'asc' : 'desc' };
+      state.table.page = 0;
+      render(); return;
+    }
+    if (act === 'table-page') {
+      state.table.page = Math.max(0, state.table.page + Number(el.dataset.dir));
+      render(); return;
+    }
+    if (act === 'quick-range') {
+      const days = Number(el.dataset.days);
+      const dc = dateCol();
+      if (dc) {
+        if (!days) delete state.filters.date[dc.key];
+        else state.filters.date[dc.key] = { from: dc.max - days * 86400000, to: dc.max };
+      }
+      render(); return;
+    }
     if (act === 'add-chart') { openChartEditor(null); return; }
     if (act === 'edit-chart') { openChartEditor(el.dataset.id); return; }
     if (act === 'move-chart') {
@@ -1191,6 +1521,11 @@ function bind() {
     if (!el) return;
     const act = el.dataset.act;
     if (act === 'q') { state.filters.q = el.value; refreshDynamic(); return; }
+    if (act === 'cat-select') {
+      const key = el.dataset.key;
+      state.filters.cat[key] = el.value ? [el.value] : [];
+      refreshDynamic(); return;
+    }
     if (act === 'date-from' || act === 'date-to') {
       const key = el.dataset.key;
       const cur = state.filters.date[key] || {};
@@ -1215,6 +1550,7 @@ function bind() {
     const el = ev.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
+    if (act === 'table-size') { state.table.size = Number(el.value) || 25; state.table.page = 0; render(); return; }
     if (act?.startsWith('chart-')) { handleChartField(act, el); }
   };
 }
@@ -1238,33 +1574,50 @@ function handleChartField(act, el) {
 
 /* updating filters without rebuilding the whole page keeps focus in the inputs */
 function refreshDynamic() {
-  if (state.mode === 'viewer') { render(); return; }
+  if (state.mode === 'viewer' || !state.ds) { render(); return; }
   const rows = filteredRows();
-  const total = state.ds.rowCount;
-  const showing = document.querySelector('.showingRow .meta');
-  if (showing) {
-    showing.textContent = `${t('showing')} ${rows.length.toLocaleString(nfLocale())} ${t('ofRows')} ${total.toLocaleString(nfLocale())}`;
-  }
-  const kpiHost = document.querySelector('.kpis');
-  if (kpiHost) kpiHost.outerHTML = kpisHtml(rows);
-  const insHost = document.querySelector('.insights');
-  if (insHost) insHost.outerHTML = insightsHtml(rows);
-  const chips = document.querySelectorAll('.filters .chip');
-  chips.forEach((ch) => {
-    const key = ch.dataset.key;
-    const sel = state.filters.cat[key] || [];
-    const on = sel.includes(ch.dataset.val);
-    ch.classList.toggle('on', on);
-    ch.setAttribute('aria-pressed', String(on));
-  });
-  const countPill = document.querySelector('.filters .countPill');
+  const swap = (sel, html) => { const el = document.querySelector(sel); if (el && html) el.outerHTML = html; };
+  swap('.kpiGrid', kpiCardsHtml(rows));
+  swap('.insights', insightsHtml(rows));
+  swap('.tableCard', tableHtml(rows));
+  const countPill = document.querySelector('.rail .countPill');
   if (countPill) countPill.textContent = activeFilterCount();
   drawCharts();
 }
 
 /* ---------- boot ---------- */
 
+function initTooltip() {
+  const tip = document.getElementById('tip');
+  if (!tip) return;
+  const show = (el, x, y) => {
+    const text = el.getAttribute('data-tip');
+    if (!text) return;
+    tip.textContent = text;
+    tip.classList.add('on');
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let left = x + 12;
+    let top = y - h - 12;
+    if (left + w > window.innerWidth - 8) left = x - w - 12;
+    if (left < 8) left = 8;
+    if (top < 8) top = y + 18;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  };
+  const hide = () => tip.classList.remove('on');
+  document.addEventListener('pointermove', (e) => {
+    const el = e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (el) show(el, e.clientX, e.clientY); else hide();
+  });
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (el) { show(el, e.clientX, e.clientY); setTimeout(hide, 2400); } else hide();
+  }, { passive: true });
+  document.addEventListener('scroll', hide, { passive: true });
+}
+
 function boot() {
+  initTooltip();
   document.documentElement.lang = state.lang;
   document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
   $('#langBtn').onclick = () => setLang(state.lang === 'ar' ? 'en' : 'ar');
