@@ -167,6 +167,10 @@ a{color:var(--accent);text-decoration:none}
 
 /* KPI cards */
 .kpiGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+/* three cards always sit in one row of three equal columns on a wide screen */
+@media(min-width:900px){
+  .kpiGrid:has(> .kpiCard:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 .kpiCard{padding:12px 14px}
 .kpiLabel{font-size:12px;color:var(--ink2);display:flex;align-items:baseline;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kpiAgg{font-size:11px;color:var(--ink3)}
