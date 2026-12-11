@@ -36,6 +36,14 @@ const T = {
     ar: 'ملف إكسل أو CSV يدخل، داشبورد تفاعلي يخرج — ولينك يفتح عند أي حد من غير حساب',
     en: 'An Excel or CSV file goes in, an interactive dashboard comes out — and a link anyone can open, no account',
   },
+  pageOverview: { ar: 'نظرة عامة', en: 'Overview' },
+  pageDetails: { ar: 'التفاصيل', en: 'Details' },
+  pages: { ar: 'صفحات التقرير', en: 'Report pages' },
+  selectAll: { ar: 'تحديد الكل', en: 'Select all' },
+  slicerSearch: { ar: 'بحث', en: 'Search' },
+  focusMode: { ar: 'وضع التركيز', en: 'Focus mode' },
+  moreOptions: { ar: 'خيارات أكتر', en: 'More options' },
+  editVisual: { ar: 'تعديل الرسم', en: 'Edit visual' },
   readOnly: { ar: 'عرض للقراءة فقط', en: 'Read-only view' },
   readOnlyNote: {
     ar: 'ده اللينك اللي بتبعته لحد. بيشوف الداشبورد والفلاتر، ومش بيقدر يعدّل أو ينشر.',
@@ -202,6 +210,7 @@ const state = {
   selfLink: null,
   inline: false,
   hostUsed: null,
+  page: 'overview',
   table: { page: 0, size: 25, sort: { key: null, dir: 'desc' } },
 };
 
@@ -870,6 +879,21 @@ function fmtCell(col, v) {
 
 /* ---------- header bar ---------- */
 
+/* ---------- Power BI style visual header ---------- */
+
+const SVG_FOCUS = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4"/></svg>';
+const SVG_MORE = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>';
+
+function visualHead(title, sub, opts = {}) {
+  return `<div class="visualHead">
+    <span class="vTitle">${esc(title)}${sub ? `<span class="vSub">${esc(sub)}</span>` : ''}</span>
+    <span class="vIcons">
+      <button class="vIcon" data-act="focus" title="${esc(t('focusMode'))}" aria-label="${esc(t('focusMode'))}">${SVG_FOCUS}</button>
+      <button class="vIcon" data-act="more"${opts.chartId ? ` data-chart-id="${esc(opts.chartId)}"` : ''} title="${esc(t('moreOptions'))}" aria-label="${esc(t('moreOptions'))}">${SVG_MORE}</button>
+    </span>
+  </div>`;
+}
+
 function headerBarHtml() {
   const ds = state.ds;
   const dc = dateCol();
@@ -907,24 +931,35 @@ function filtersHtml() {
   const iso = (ms) => (ms == null ? '' : new Date(ms).toISOString().slice(0, 10));
   const df = dc ? (f.date[dc.key] || {}) : {};
 
-  const catSelects = cats.map((c) => {
-    const sel = (f.cat[c.key] || [])[0] || '';
+  const slicers = cats.map((c) => {
+    const sel = f.cat[c.key] || [];
     const values = [];
     const seen = new Set();
     for (const r of ds.rows) {
       const v = r[c.index];
       if (v == null) continue;
-      const s = String(v);
-      if (!seen.has(s)) { seen.add(s); values.push(s); }
+      const sv = String(v);
+      if (!seen.has(sv)) { seen.add(sv); values.push(sv); }
     }
     values.sort((a, b) => a.localeCompare(b, state.lang === 'ar' ? 'ar' : 'en'));
-    return `<label class="railField">
-      <span>${esc(c.name)}</span>
-      <select data-act="cat-select" data-key="${c.key}">
-        <option value="">${esc(t('all'))}</option>
-        ${values.map((v) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(v.length > 28 ? v.slice(0, 27) + '…' : v)}</option>`).join('')}
-      </select>
-    </label>`;
+    const shown = values.slice(0, 80);
+    return `<section class="slicer" data-slicer="${c.key}">
+      <div class="slicerHead"><span>${esc(c.name)}</span></div>
+      <div class="slicerSearch">
+        <input type="search" data-act="slicer-q" aria-label="${esc(t('slicerSearch'))} ${esc(c.name)}" placeholder="${esc(t('slicerSearch'))}">
+      </div>
+      <div class="slicerList">
+        <label class="slicerItem selectAll">
+          <input type="checkbox" data-act="cat-all" data-key="${c.key}" ${sel.length ? '' : 'checked'}>
+          <span>${esc(t('selectAll'))}</span>
+        </label>
+        ${shown.map((v) => `<label class="slicerItem">
+          <input type="checkbox" data-act="cat" data-key="${c.key}" data-val="${esc(v)}" ${sel.includes(v) ? 'checked' : ''}>
+          <span title="${esc(v)}">${esc(v.length > 26 ? v.slice(0, 25) + '…' : v)}</span>
+        </label>`).join('')}
+        ${values.length > shown.length ? `<div class="slicerEmpty">+${values.length - shown.length}</div>` : ''}
+      </div>
+    </section>`;
   }).join('');
 
   return `<aside class="rail" aria-label="${esc(t('filters'))}">
@@ -932,8 +967,8 @@ function filtersHtml() {
       <h2>${esc(t('filters'))}${activeFilterCount() ? `<span class="countPill">${activeFilterCount()}</span>` : ''}</h2>
       <button class="linkBtn" data-act="clear-filters">${esc(t('clearFilters'))}</button>
     </div>
-    ${dc ? `<div class="railGroup">
-      <div class="railLabel">${esc(dc.name)}</div>
+    ${dc ? `<section class="slicer">
+      <div class="slicerHead"><span>${esc(dc.name)}</span></div>
       <div class="railDates">
         <label><span>${esc(t('from'))}</span><input type="date" data-act="date-from" data-key="${dc.key}" value="${iso(df.from)}"></label>
         <label><span>${esc(t('to'))}</span><input type="date" data-act="date-to" data-key="${dc.key}" value="${iso(df.to)}"></label>
@@ -943,15 +978,14 @@ function filtersHtml() {
         <button class="chip small" data-act="quick-range" data-days="90">${esc(t('last90'))}</button>
         <button class="chip small" data-act="quick-range" data-days="0">${esc(t('allTime'))}</button>
       </div>
-    </div>` : ''}
-    ${catSelects ? `<details class="railMore" ${window.innerWidth > 860 ? 'open' : ''}>
-      <summary>${esc(t('moreFilters'))} <span class="countPill ghost">${catColumns(6).length}</span></summary>
-      <div class="railGroup">${catSelects}</div>
-    </details>` : ''}
-    <label class="railField railSearch">
-      <span>${esc(t('search'))}</span>
-      <input type="search" data-act="q" value="${esc(f.q)}" placeholder="${esc(t('searchShort'))}">
-    </label>
+    </section>` : ''}
+    ${slicers}
+    <section class="slicer">
+      <div class="slicerHead"><span>${esc(t('search'))}</span></div>
+      <div class="slicerSearch">
+        <input type="search" data-act="q" value="${esc(f.q)}" placeholder="${esc(t('searchShort'))}" aria-label="${esc(t('search'))}">
+      </div>
+    </section>
   </aside>`;
 }
 
@@ -1044,10 +1078,7 @@ function trendHtml(rows) {
   if (!dc || !m) return '';
   const spec = { id: 'trend', type: 'area', dim: dc.key, measure: m.key, agg: 'sum', title: `${m.name} · ${dc.name}`, axisTitles: true };
   return `<section class="card chartWide">
-    <div class="cardHead">
-      <h2>${esc(t('trendTitle'))}</h2>
-      <span class="cardSub">${esc(m.name)} · ${esc(dc.name)}</span>
-    </div>
+    ${visualHead(t('trendTitle'), `${m.name} · ${dc.name}`)}
     <div class="chartBody" data-chart-body="trend"></div>
   </section>`;
 }
@@ -1069,7 +1100,7 @@ function rankedHtml() {
   const specs = rankedSpecs();
   if (!specs.length) return '';
   return `<div class="rankGrid">${specs.map((s) => `<section class="card">
-    <div class="cardHead"><h2>${esc(s.title)}</h2><span class="cardSub">${esc(s.measureName)}</span></div>
+    ${visualHead(s.title, s.measureName)}
     <div class="chartBody" data-chart-body="${s.id}"></div>
   </section>`).join('')}</div>`;
 }
@@ -1109,8 +1140,9 @@ function tableHtml(rows) {
     return n ? fmtNum(s, locale(), false, c.unit) : '';
   });
   return `<section class="card tableCard">
+    ${visualHead(t('detailTitle'))}
     <div class="cardHead">
-      <h2>${esc(t('detailTitle'))}</h2>
+      <span class="cardSub">${esc(t('rows'))}: ${num(sorted.length)}</span>
       <div class="tableTools">
         <label class="miniSelect"><span>${esc(t('perPage'))}</span>
           <select data-act="table-size">
@@ -1147,7 +1179,7 @@ function insightsHtml(rows) {
   if (!state.ds) return '';
   const items = buildInsights(state.ds, rows, state.lang);
   return `<section class="card insights">
-    <div class="cardHead"><h2>${esc(t('insightsTitle'))}</h2><span class="cardSub">${esc(t('insightsNote'))}</span></div>
+    ${visualHead(t('insightsTitle'), t('insightsNote'))}
     <ul class="insightList">
       ${items.map((i) => `<li class="${i.dim ? 'muted' : ''}">${esc(i.text)}</li>`).join('')}
     </ul>
@@ -1166,7 +1198,7 @@ function chartsHtml() {
     <div class="chartGrid">${state.charts.map((c) => `
       <article class="chartCard" data-chart="${c.id}">
         <div class="chartHead">
-          <h3>${esc(c.title || colName(c.dim) || c.type)}</h3>
+          ${visualHead(c.title || colName(c.dim) || c.type, '', { chartId: c.id })}
           ${state.mode === 'editor' ? `<div class="chartBtns">
             <button class="iconBtn" data-act="move-chart" data-id="${c.id}" data-dir="-1" title="${esc(t('moveUp'))}" aria-label="${esc(t('moveUp'))}">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
@@ -1241,29 +1273,41 @@ function selfLinkHtml() {
 
 /* ---------- page assembly ---------- */
 
+function pageTabsHtml() {
+  const pages = [['overview', t('pageOverview')], ['details', t('pageDetails')]];
+  return `<nav class="pageTabs" aria-label="${esc(t('pages'))}">${pages.map(([id, label]) =>
+    `<button class="pageTab ${state.page === id ? 'active' : ''}" data-act="page" data-page="${id}" aria-current="${state.page === id ? 'page' : 'false'}">${esc(label)}</button>`).join('')}</nav>`;
+}
+
+function reportBodyHtml(rows) {
+  if (state.page === 'details') {
+    return `${tableHtml(rows)}
+      ${chartsHtml()}
+      <details class="card previewCard">
+        <summary>${esc(t('understood'))}</summary>
+        ${previewTableHtml()}
+      </details>`;
+  }
+  return `${kpiCardsHtml(rows)}
+    ${insightsHtml(rows)}
+    ${trendHtml(rows)}
+    ${rankedHtml()}`;
+}
+
 function dashboardHtml() {
   const rows = filteredRows();
   return `
   ${headerBarHtml()}
   ${noticeHtml()}
-  ${shareResultHtml()}
-  ${selfLinkHtml()}
+  ${state.page === 'overview' ? shareResultHtml() + selfLinkHtml() : ''}
   <div class="dashBody">
     ${filtersHtml()}
     <div class="dashMain">
-      ${kpiCardsHtml(rows)}
-      ${insightsHtml(rows)}
-      ${trendHtml(rows)}
-      ${rankedHtml()}
-      ${tableHtml(rows)}
-      ${chartsHtml()}
-      <details class="card previewCard">
-        <summary>${esc(t('understood'))}</summary>
-        ${previewTableHtml()}
-      </details>
-      ${publishedHtml()}
+      ${reportBodyHtml(rows)}
     </div>
-  </div>`;
+  </div>
+  ${state.page === 'overview' ? publishedHtml() : ''}
+  ${pageTabsHtml()}`;
 }
 
 function viewerHtml() {
@@ -1281,14 +1325,10 @@ function viewerHtml() {
   <div class="dashBody">
     ${filtersHtml()}
     <div class="dashMain">
-      ${kpiCardsHtml(rows)}
-      ${insightsHtml(rows)}
-      ${trendHtml(rows)}
-      ${rankedHtml()}
-      ${tableHtml(rows)}
-      ${chartsHtml()}
+      ${reportBodyHtml(rows)}
     </div>
-  </div>`;
+  </div>
+  ${pageTabsHtml()}`;
 }
 
 function previewTableHtml() {
@@ -1471,6 +1511,27 @@ function bind() {
       refreshDynamic(); return;
     }
     if (act === 'clear-filters') { state.filters = { cat: {}, date: {}, num: {}, q: '' }; state.table.page = 0; render(); return; }
+    if (act === 'page') { state.page = el.dataset.page === 'details' ? 'details' : 'overview'; window.scrollTo(0, 0); render(); return; }
+    if (act === 'focus') {
+      const card = el.closest('.card,.chartCard');
+      if (card) card.classList.toggle('focusMode');
+      return;
+    }
+    if (act === 'more') {
+      if (el.dataset.chartId) { openChartEditor(el.dataset.chartId); return; }
+      const card = el.closest('.card,.chartCard');
+      if (card) card.classList.toggle('focusMode');
+      return;
+    }
+    if (act === 'cat-all') {
+      const key = el.dataset.key;
+      if (state.filters.cat[key]) delete state.filters.cat[key];
+      refreshDynamic();
+      const box = document.querySelector(`.slicer[data-slicer="${key}"] input[data-act="cat-all"]`);
+      if (box) box.checked = true;
+      document.querySelectorAll(`.slicer[data-slicer="${key}"] input[data-act="cat"]`).forEach((c) => { c.checked = false; });
+      return;
+    }
     if (act === 'sort-table') {
       const key = el.dataset.key;
       const cur = state.table.sort;
@@ -1533,6 +1594,16 @@ function bind() {
     if (!el) return;
     const act = el.dataset.act;
     if (act === 'q') { state.filters.q = el.value; refreshDynamic(); return; }
+    if (act === 'slicer-q') {
+      const box = el.closest('.slicer');
+      const needle = el.value.trim().toLowerCase();
+      if (box) box.querySelectorAll('.slicerItem').forEach((it) => {
+        if (it.classList.contains('selectAll')) return;
+        const txt = (it.textContent || '').toLowerCase();
+        it.style.display = !needle || txt.includes(needle) ? '' : 'none';
+      });
+      return;
+    }
     if (act === 'cat-select') {
       const key = el.dataset.key;
       state.filters.cat[key] = el.value ? [el.value] : [];
@@ -1592,8 +1663,8 @@ function refreshDynamic() {
   swap('.kpiGrid', kpiCardsHtml(rows));
   swap('.insights', insightsHtml(rows));
   swap('.tableCard', tableHtml(rows));
-  const countPill = document.querySelector('.rail .countPill');
-  if (countPill) countPill.textContent = activeFilterCount();
+  const head = document.querySelector('.rail .railHead h2');
+  if (head) head.innerHTML = `${esc(t('filters'))}${activeFilterCount() ? `<span class="countPill">${activeFilterCount()}</span>` : ''}`;
   drawCharts();
 }
 

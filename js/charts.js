@@ -1,8 +1,12 @@
 /* DashForge — charts drawn as SVG. No chart library, so Arabic labels and RTL come out right. */
 
-export const PALETTE = ['#8b7cf6', '#a78bfa', '#c4b5fd', '#7c3aed', '#6d28d9', '#4c3b9e'];
-export const ACCENT = '#8b7cf6';
-export const NEUTRAL = '#33465c';
+// Power BI default palette, in order.
+export const PALETTE = ['#118DFF', '#12239E', '#E66C37', '#6B007B', '#E044A7', '#744EC2', '#D9B300', '#D64550'];
+export const ACCENT = '#118DFF';
+export const NEUTRAL = '#A19F9D';
+export const GRID = '#E1DFDD';
+export const AXIS = '#605E5C';
+export const INK = '#252423';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -170,8 +174,8 @@ function axes(W, H, pad, max, locale, unit) {
   let g = '';
   for (const t of ticks) {
     const y = pad.t + plotH - (t / top) * plotH;
-    g += `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="#22303e" stroke-width="1" stroke-dasharray="${t === 0 ? '' : '3 4'}"/>`;
-    g += `<text x="${pad.l - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#6b7c90">${esc(fmtNum(t, locale, true, unit))}</text>`;
+    g += `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="#E1DFDD" stroke-width="1"/>`;
+    g += `<text x="${pad.l - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#605E5C">${esc(fmtNum(t, locale, true, unit))}</text>`;
   }
   return { g, top };
 }
@@ -195,14 +199,14 @@ function renderBar(rows, ds, spec, W, H) {
     const y = pad.t + plotH - h;
     bars += `<rect class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${d.isOthers ? NEUTRAL : ACCENT}"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></rect>`;
     if (list.length <= 8) {
-      bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#93a4b7">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
+      bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#605E5C">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
     }
     const rot = list.length > 6;
     const lx = pad.l + i * bw + bw / 2;
     if (rot) {
-      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9.5" fill="#93a4b7" text-anchor="end" transform="rotate(-35 ${lx.toFixed(1)} ${(pad.t + plotH + 12).toFixed(1)})">${esc(truncate(d.label, 14))}</text>`;
+      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="end" transform="rotate(-35 ${lx.toFixed(1)} ${(pad.t + plotH + 12).toFixed(1)})">${esc(truncate(d.label, 14))}</text>`;
     } else {
-      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9.5" fill="#93a4b7" text-anchor="middle">${esc(truncate(d.label, 12))}</text>`;
+      bars += `<text x="${lx.toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="middle">${esc(truncate(d.label, 12))}</text>`;
     }
   });
   return g + bars;
@@ -223,10 +227,10 @@ function renderHBar(rows, ds, spec, W, H) {
   list.forEach((d, i) => {
     const y = 6 + i * rowH;
     const w = max ? Math.max(2, (d.value / max) * plotW) : 2;
-    out += `<text x="${labelW}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="#93a4b7">${esc(truncate(d.label, chars))}</text>`;
-    out += `<rect x="${padL}" y="${(y + 4).toFixed(1)}" width="${plotW}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="#151e2a"/>`;
+    out += `<text x="${labelW}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="#605E5C">${esc(truncate(d.label, chars))}</text>`;
+    out += `<rect x="${padL}" y="${(y + 4).toFixed(1)}" width="${plotW}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="#F3F2F1"/>`;
     out += `<rect class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" x="${padL}" y="${(y + 4).toFixed(1)}" width="${w.toFixed(1)}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="${d.isOthers ? NEUTRAL : ACCENT}"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></rect>`;
-    out += `<text x="${(W - 6).toFixed(1)}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="#e8eef6">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
+    out += `<text x="${(W - 6).toFixed(1)}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="#252423">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
   });
   return out;
 }
@@ -251,14 +255,14 @@ function renderLine(rows, ds, spec, W, H, area = false) {
   const step = Math.ceil(list.length / (W < 430 ? 5 : 8));
   list.forEach((d, i) => {
     if (list.length <= 60 || i % step === 0) {
-      out += `<circle class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" cx="${xAt(i).toFixed(1)}" cy="${yAt(d.value).toFixed(1)}" r="${list.length > 40 ? 2.4 : 4}" fill="#0b0f14" stroke="${ACCENT}" stroke-width="2"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></circle>`;
+      out += `<circle class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" cx="${xAt(i).toFixed(1)}" cy="${yAt(d.value).toFixed(1)}" r="${list.length > 40 ? 2.4 : 4}" fill="#FFFFFF" stroke="${ACCENT}" stroke-width="2"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></circle>`;
     }
     if (i % step === 0) {
       const lx = xAt(i).toFixed(1), ly = (pad.t + plotH + 16).toFixed(1);
       if ((W < 430 && list.length > 5) || list.length > 9) {
-        out += `<text x="${lx}" y="${ly}" font-size="10" fill="#93a4b7" text-anchor="end" transform="rotate(-32 ${lx} ${ly})">${esc(truncate(d.label, 12))}</text>`;
+        out += `<text x="${lx}" y="${ly}" font-size="10" fill="#605E5C" text-anchor="end" transform="rotate(-32 ${lx} ${ly})">${esc(truncate(d.label, 12))}</text>`;
       } else {
-        out += `<text x="${lx}" y="${ly}" font-size="10.5" fill="#93a4b7" text-anchor="middle">${esc(truncate(d.label, 11))}</text>`;
+        out += `<text x="${lx}" y="${ly}" font-size="10.5" fill="#605E5C" text-anchor="middle">${esc(truncate(d.label, 11))}</text>`;
       }
     }
   });
@@ -266,8 +270,8 @@ function renderLine(rows, ds, spec, W, H, area = false) {
     const yName = a.mCol ? a.mCol.name : '';
     const xName = a.dimCol ? a.dimCol.name : '';
     const cy = (pad.t + plotH / 2).toFixed(1);
-    out += `<text x="14" y="${cy}" font-size="10.5" fill="#6b7c90" text-anchor="middle" transform="rotate(-90 14 ${cy})">${esc(truncate(yName, 24))}</text>`;
-    out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="10" fill="#6b7c90" text-anchor="middle">${esc(truncate(xName, 30))}</text>`;
+    out += `<text x="14" y="${cy}" font-size="10.5" fill="#605E5C" text-anchor="middle" transform="rotate(-90 14 ${cy})">${esc(truncate(yName, 24))}</text>`;
+    out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="10" fill="#605E5C" text-anchor="middle">${esc(truncate(xName, 30))}</text>`;
   }
   return out;
 }
@@ -300,7 +304,7 @@ function renderPie(rows, ds, spec, W, H) {
     }
     ang = end;
   });
-  out += `<circle cx="${cx}" cy="${cy}" r="${(r * 0.58).toFixed(1)}" fill="#0f151d"/>`;
+  out += `<circle cx="${cx}" cy="${cy}" r="${(r * 0.58).toFixed(1)}" fill="#FFFFFF"/>`;
   const cols = 2;
   const colW = (W - 24) / cols;
   list.forEach((d, i) => {
@@ -308,8 +312,8 @@ function renderPie(rows, ds, spec, W, H) {
     const lx = 12 + col * colW;
     const ly = 190 + row * 22;
     out += `<rect x="${lx}" y="${(ly - 8).toFixed(1)}" width="9" height="9" rx="2" fill="${d.isOthers ? NEUTRAL : PALETTE[i % PALETTE.length]}"/>`;
-    out += `<text x="${lx + 14}" y="${ly.toFixed(1)}" font-size="10.5" fill="#93a4b7">${esc(truncate(d.label, Math.max(10, Math.floor(colW / 8) - 4)))}</text>`;
-    out += `<text x="${lx + colW - 8}" y="${ly.toFixed(1)}" text-anchor="end" font-size="10.5" fill="#6b7c90">${esc(fmtNum(Math.round((d.value / total) * 100), spec.locale))}%</text>`;
+    out += `<text x="${lx + 14}" y="${ly.toFixed(1)}" font-size="10.5" fill="#605E5C">${esc(truncate(d.label, Math.max(10, Math.floor(colW / 8) - 4)))}</text>`;
+    out += `<text x="${lx + colW - 8}" y="${ly.toFixed(1)}" text-anchor="end" font-size="10.5" fill="#605E5C">${esc(fmtNum(Math.round((d.value / total) * 100), spec.locale))}%</text>`;
   });
   return out;
 }
@@ -332,15 +336,15 @@ function renderScatter(rows, ds, spec, W, H) {
   const xmin = Math.min(...xs), xmax = Math.max(...xs), ymin = Math.min(...ys), ymax = Math.max(...ys);
   const xAt = (v) => pad.l + (xmax === xmin ? plotW / 2 : ((v - xmin) / (xmax - xmin)) * plotW);
   const yAt = (v) => pad.t + plotH - (ymax === ymin ? plotH / 2 : ((v - ymin) / (ymax - ymin)) * plotH);
-  let out = `<line x1="${pad.l}" y1="${pad.t + plotH}" x2="${W - pad.r}" y2="${pad.t + plotH}" stroke="#22303e"/>`;
-  out += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${pad.t + plotH}" stroke="#22303e"/>`;
+  let out = `<line x1="${pad.l}" y1="${pad.t + plotH}" x2="${W - pad.r}" y2="${pad.t + plotH}" stroke="#E1DFDD"/>`;
+  out += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${pad.t + plotH}" stroke="#E1DFDD"/>`;
   for (const p of sample) {
     out += `<circle cx="${xAt(p[0]).toFixed(1)}" cy="${yAt(p[1]).toFixed(1)}" r="2.8" fill="${ACCENT}" opacity="0.62"><title>${esc(fmtNum(p[0], spec.locale))}, ${esc(fmtNum(p[1], spec.locale))}</title></circle>`;
   }
-  out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="9.5" fill="#6b7c90" text-anchor="middle">${esc(truncate(xCol.name, 26))}</text>`;
-  out += `<text x="10" y="${(pad.t + plotH / 2).toFixed(1)}" font-size="9.5" fill="#6b7c90" text-anchor="middle" transform="rotate(-90 10 ${(pad.t + plotH / 2).toFixed(1)})">${esc(truncate(yCol.name, 22))}</text>`;
-  out += `<text x="${pad.l - 6}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="#6b7c90" text-anchor="end">${esc(fmtNum(xmin, spec.locale, true))}</text>`;
-  out += `<text x="${W - pad.r}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="#6b7c90" text-anchor="end">${esc(fmtNum(xmax, spec.locale, true))}</text>`;
+  out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="middle">${esc(truncate(xCol.name, 26))}</text>`;
+  out += `<text x="10" y="${(pad.t + plotH / 2).toFixed(1)}" font-size="9.5" fill="#605E5C" text-anchor="middle" transform="rotate(-90 10 ${(pad.t + plotH / 2).toFixed(1)})">${esc(truncate(yCol.name, 22))}</text>`;
+  out += `<text x="${pad.l - 6}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="end">${esc(fmtNum(xmin, spec.locale, true))}</text>`;
+  out += `<text x="${W - pad.r}" y="${(pad.t + plotH + 12).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="end">${esc(fmtNum(xmax, spec.locale, true))}</text>`;
   return out;
 }
 
@@ -360,10 +364,10 @@ function renderHist(rows, ds, spec, W, H) {
     const x = pad.l + i * bw + 1;
     out += `<rect class="hit" data-tip="${esc(fmtNum(b.from, spec.locale))} – ${esc(fmtNum(b.to, spec.locale))}: ${b.value}" x="${x.toFixed(1)}" y="${(pad.t + plotH - h).toFixed(1)}" width="${Math.max(2, bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${ACCENT}" opacity="0.85"><title>${esc(fmtNum(b.from, spec.locale))} – ${esc(fmtNum(b.to, spec.locale))}: ${b.value}</title></rect>`;
     if (i % Math.ceil(bins.length / 5) === 0) {
-      out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9" fill="#93a4b7" text-anchor="middle">${esc(fmtNum(b.from, spec.locale, true))}</text>`;
+      out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(pad.t + plotH + 14).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="middle">${esc(fmtNum(b.from, spec.locale, true))}</text>`;
     }
   });
-  out += `<text x="${W - pad.r}" y="${(H - 4).toFixed(1)}" font-size="9" fill="#6b7c90" text-anchor="end">${esc(fmtNum(bins[bins.length - 1].to, spec.locale, true))}</text>`;
+  out += `<text x="${W - pad.r}" y="${(H - 4).toFixed(1)}" font-size="9" fill="#605E5C" text-anchor="end">${esc(fmtNum(bins[bins.length - 1].to, spec.locale, true))}</text>`;
   return out;
 }
 
