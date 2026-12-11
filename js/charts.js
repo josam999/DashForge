@@ -235,7 +235,7 @@ function renderLine(rows, ds, spec, W, H, area = false) {
   const a = aggregateRows(rows, ds, spec);
   if (!a || a.list.length < 2) return null;
   const list = a.list;
-  const pad = { t: 14, r: 12, b: spec.axisTitles ? 52 : 34, l: spec.axisTitles ? 66 : 46 };
+  const pad = { t: 16, r: 14, b: spec.axisTitles ? 62 : 40, l: spec.axisTitles ? 78 : 48 };
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
   const max = Math.max(...list.map((d) => d.value), 0);
   const { g, top } = axes(W, H, pad, max, spec.locale, a.mCol && a.mCol.unit);
@@ -248,17 +248,17 @@ function renderLine(rows, ds, spec, W, H, area = false) {
     out += `<path d="${path} L${xAt(list.length - 1).toFixed(1)} ${(pad.t + plotH).toFixed(1)} L${xAt(0).toFixed(1)} ${(pad.t + plotH).toFixed(1)} Z" fill="${ACCENT}" opacity="0.16"/>`;
   }
   out += `<path d="${path}" fill="none" stroke="${ACCENT}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
-  const step = Math.ceil(list.length / 6);
+  const step = Math.ceil(list.length / (W < 430 ? 5 : 8));
   list.forEach((d, i) => {
     if (list.length <= 60 || i % step === 0) {
       out += `<circle class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" cx="${xAt(i).toFixed(1)}" cy="${yAt(d.value).toFixed(1)}" r="${list.length > 40 ? 2.4 : 4}" fill="#0b0f14" stroke="${ACCENT}" stroke-width="2"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></circle>`;
     }
     if (i % step === 0) {
       const lx = xAt(i).toFixed(1), ly = (pad.t + plotH + 16).toFixed(1);
-      if (W < 430 && list.length > 5) {
-        out += `<text x="${lx}" y="${ly}" font-size="9" fill="#93a4b7" text-anchor="end" transform="rotate(-28 ${lx} ${ly})">${esc(truncate(d.label, 12))}</text>`;
+      if ((W < 430 && list.length > 5) || list.length > 9) {
+        out += `<text x="${lx}" y="${ly}" font-size="10" fill="#93a4b7" text-anchor="end" transform="rotate(-32 ${lx} ${ly})">${esc(truncate(d.label, 12))}</text>`;
       } else {
-        out += `<text x="${lx}" y="${ly}" font-size="9.5" fill="#93a4b7" text-anchor="middle">${esc(truncate(d.label, 11))}</text>`;
+        out += `<text x="${lx}" y="${ly}" font-size="10.5" fill="#93a4b7" text-anchor="middle">${esc(truncate(d.label, 11))}</text>`;
       }
     }
   });
@@ -266,7 +266,7 @@ function renderLine(rows, ds, spec, W, H, area = false) {
     const yName = a.mCol ? a.mCol.name : '';
     const xName = a.dimCol ? a.dimCol.name : '';
     const cy = (pad.t + plotH / 2).toFixed(1);
-    out += `<text x="12" y="${cy}" font-size="10" fill="#6b7c90" text-anchor="middle" transform="rotate(-90 12 ${cy})">${esc(truncate(yName, 24))}</text>`;
+    out += `<text x="14" y="${cy}" font-size="10.5" fill="#6b7c90" text-anchor="middle" transform="rotate(-90 14 ${cy})">${esc(truncate(yName, 24))}</text>`;
     out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="10" fill="#6b7c90" text-anchor="middle">${esc(truncate(xName, 30))}</text>`;
   }
   return out;

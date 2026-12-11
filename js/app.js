@@ -1311,8 +1311,10 @@ function drawCharts() {
     const host = document.querySelector(`[data-chart-body="${spec.id}"]`);
     if (!host) continue;
     const width = Math.max(260, Math.min(760, host.clientWidth || 340));
+    const dimCol = spec.dim ? state.ds.columns.find((c) => c.key === spec.dim) : null;
+    const bars = dimCol ? Math.min(spec.limit || 8, dimCol.distinct) + (dimCol.distinct > (spec.limit || 8) ? 1 : 0) : 8;
     const height = spec.id === 'trend' ? 300
-      : spec.type === 'hbar' ? Math.max(200, Math.min(340, ((spec.limit || 8) + 1) * 34 + 24))
+      : spec.type === 'hbar' ? Math.max(120, bars * 34 + 20)
       : spec.type === 'pie' ? 300
       : 240;
     const { svg, empty } = renderChart(spec, state.ds, rows, { width, height, locale: locale(), otherLabel: state.lang === 'ar' ? 'أخرى' : 'Others' });
