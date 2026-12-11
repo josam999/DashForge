@@ -624,18 +624,7 @@ async function loadInline(kind, data) {
 /** Fill in the column facts a shared payload may be missing. */
 function hydrateDataset(ds) {
   const rows = ds.rows || [];
-  const columns = (ds.columns || []).map((c) => {
-    if (c.distinct != null && (c.type === 'text' || c.min != null)) return c;
-    const seen = new Set();
-    let min = Infinity, max = -Infinity, sum = 0, n = 0, missing = 0;
-    for (const r of rows) {
-      const v = r[c.index != null ? c.index : 0];
-      void v;
-    }
-    return c;
-  });
-  // index each column by its position in the row array
-  columns.forEach((c, i) => { c.index = i; });
+  const columns = (ds.columns || []).map((c, i) => ({ ...c, index: i }));
   for (const c of columns) {
     const seen = new Set();
     let min = Infinity, max = -Infinity, sum = 0, n = 0, missing = 0;
