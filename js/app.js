@@ -1491,8 +1491,8 @@ function shareResultHtml() {
   return `<section class="card shareBox">
     <div class="cardHead"><h2>${esc(t('publishDone'))}</h2>${state.share.host ? `<span class="cardSub">${esc(hostLabel(state.share.host))}</span>` : ''}</div>
     <div class="linkRow">
-      <input class="link" dir="ltr" readonly value="${esc(state.share.url)}" id="shareUrl">
       <button class="btn primary" data-act="copy" data-url="${esc(state.share.url)}">${esc(t('copy'))}</button>
+      <input class="link" dir="ltr" readonly value="${esc(state.share.url)}" id="shareUrl">
     </div>
     <p class="meta">${esc(t('readOnlyNote'))}</p>
     <div class="row">
@@ -1507,8 +1507,8 @@ function selfLinkHtml() {
   return `<section class="card shareBox alt">
     <div class="cardHead"><h2>${esc(t('selfLinkShort'))}</h2><span class="cardSub">${esc(state.lang === 'ar' ? 'مفيش سيرفر' : 'no server')}</span></div>
     <div class="linkRow">
-      <input class="link" dir="ltr" readonly value="${esc(state.selfLink.url)}" id="selfUrl">
       <button class="btn primary" data-act="copy" data-url="${esc(state.selfLink.url)}">${esc(t('copy'))}</button>
+      <input class="link" dir="ltr" readonly value="${esc(state.selfLink.url)}" id="selfUrl">
     </div>
     <p class="meta">${esc(t('selfLinkNote'))} · ${esc(num(Math.round((state.selfLink.bytes / 1024) * 10) / 10))} KB</p>
     <div class="row"><a class="btn" href="${esc(state.selfLink.url)}" target="_blank" rel="noopener">${esc(t('open'))}</a></div>
