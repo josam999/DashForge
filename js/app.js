@@ -128,7 +128,7 @@ const T = {
   errEmpty: { ar: 'الملف فاضي أو مفيهوش صفوف.', en: 'The file is empty or has no rows.' },
   errNetwork: { ar: 'الشبكة مش راضية. جرّب تاني بعد شوية.', en: 'The network did not answer. Try again in a moment.' },
   noStore: { ar: 'اللينك اشتغل، بس المتصفح ده مش بيحفظ بيانات هنا، فانسخ اللينك دلوقتي لأنه مش هيتسجل في قائمة لينكاتك.', en: 'The link works, but this browser will not save data here, so copy it now: it will not appear in your published list.' },
-  errPublish: { ar: 'النشر مافيش', en: 'Publishing failed' },
+  errPublish: { ar: 'النشر فشل', en: 'Publishing failed' },
   errTooBig: { ar: 'الداشبورد أكبر من 8 ميجا بعد الضغط. قلّل عدد الصفوف أو الأعمدة.', en: 'This dashboard is over 8 MB compressed. Fewer rows or columns will publish.' },
   needWorker: { ar: 'خدمة اللينكات مش متظبطة', en: 'The link service is not set up' },
   offlineReady: { ar: 'شغال أوفلاين', en: 'Works offline' },
@@ -144,7 +144,7 @@ const T = {
   footNote: { ar: 'مجاني، مفيش حساب، والملف بيتقرا على جهازك', en: 'Free, no account, and the file is read on your device' },
   docTitle: { ar: 'Dash Forge — من إكسل لداشبورد ولينك يفتح عند أي حد', en: 'Dash Forge — from Excel to a dashboard and a link anyone can open' },
   viewOnlyBannerTitle: { ar: 'ده لينك مشاركة', en: 'This is a shared link' },
-  deleteFailed: { ar: 'المسح مافيش', en: 'Delete failed' },
+  deleteFailed: { ar: 'المسح فشل', en: 'Delete failed' },
   selfLink: { ar: 'لينك احتياطي من غير سيرفر', en: 'Backup link, no server' },
   selfLinkShort: { ar: 'لينك مستقل', en: 'Self-contained link' },
   selfLinkNote: {
@@ -1136,8 +1136,8 @@ function fmtCell(col, v) {
 
 /* ---------- Power BI style visual header ---------- */
 
-const SVG_FOCUS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2H14v4.5M6.5 14H2V9.5M14 2l-4.6 4.6M2 14l4.6-4.6"/></svg>';
-const SVG_MORE = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>';
+const SVG_FOCUS = '<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2H14v4.5M6.5 14H2V9.5M14 2l-4.6 4.6M2 14l4.6-4.6"/></svg>';
+const SVG_MORE = '<svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>';
 
 function visualHead(title, sub, opts = {}) {
   return `<div class="visualHead">
@@ -1487,16 +1487,16 @@ function chartsHtml() {
           ${visualHead(c.title || colName(c.dim) || c.type, '', { chartId: c.id })}
           ${state.mode === 'editor' ? `<div class="chartBtns">
             <button class="iconBtn" data-act="move-chart" data-id="${esc(c.id)}" data-dir="-1" title="${esc(t('moveUp'))}" aria-label="${esc(t('moveUp'))}">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
             </button>
             <button class="iconBtn" data-act="move-chart" data-id="${esc(c.id)}" data-dir="1" title="${esc(t('moveDown'))}" aria-label="${esc(t('moveDown'))}">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0 6-6m6 6-6-6"/></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0 6-6m6 6-6-6"/></svg>
             </button>
             <button class="iconBtn" data-act="edit-chart" data-id="${esc(c.id)}" title="${esc(t('editChart'))}" aria-label="${esc(t('editChart'))}">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </button>
             <button class="iconBtn danger" data-act="del-chart" data-id="${esc(c.id)}" title="${esc(t('remove'))}" aria-label="${esc(t('remove'))}">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
             </button>
           </div>` : ''}
         </div>

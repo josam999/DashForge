@@ -73,8 +73,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .btn:hover{background:var(--hover)}
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.5;cursor:default}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn.primary:hover{background:#0F7AD8}
+.btn.primary{background:#0b6fc4;border-color:#0b6fc4;color:#fff}
+.btn.primary:hover{background:#0a5fa8}
 .btn.ghost{background:transparent}
 .btn.small{min-height:26px;padding:3px 10px;font-size:12px;font-weight:500}
 .linkBtn{background:none;border:0;padding:0;color:var(--accent);font-size:12px;cursor:pointer}
