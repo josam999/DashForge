@@ -1,5 +1,5 @@
 /* DashForge offline shell: the editor keeps working without a network. */
-const CACHE = 'dashforge-v3';
+const CACHE = 'dashforge-v4';
 const SHELL = [
   './',
   './index.html',
@@ -22,11 +22,15 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (url.origin !== location.origin) return;
+  /* network first, cache as the fallback: cache-first kept a returning visitor
+     on whatever shell they first downloaded until the cache name was bumped by
+     hand, so a deploy that forgot the bump never reached them. Offline still
+     works, it just answers from the cache when the network does not. */
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+    fetch(e.request).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
       return res;
-    }).catch(() => caches.match('./index.html'))),
+    }).catch(() => caches.match(e.request).then((hit) => hit || caches.match('./index.html'))),
   );
 });
