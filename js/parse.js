@@ -355,6 +355,21 @@ export function columnRoles(columns) {
 }
 
 /** Turn a header + rows into a dataset with typed columns. */
+/** A number cannot carry a leading plus, a leading zero, or more than 15
+    significant digits, so a column whose text has any of those is not numbers
+    however number-like it looks. Phone numbers (+201234567890), postcodes
+    (01123) and long ids were being converted and lost the plus, the zero and
+    the last digits, and then summed into charts. */
+function numberKeepsText(raw) {
+  const s = toAsciiDigits(String(raw)).trim();
+  if (!s) return true;
+  if (/^\+/.test(s)) return false;
+  const intPart = s.replace(/^[-+]/, '').split(/[.,\u066b\u066c]/)[0];
+  if (intPart.length > 1 && intPart[0] === '0') return false;
+  if (/^\d+$/.test(intPart) && intPart.replace(/^0+/, '').length > 15) return false;
+  return true;
+}
+
 export function buildDataset(rawHeader, rawRows, meta = {}) {
   const width = rawHeader.length;
   const rows = [];
@@ -373,6 +388,7 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
   const SAMPLE = 400;
   const columns = names.map((name, idx) => {
     let nonEmpty = 0, numeric = 0, dateLike = 0, percent = 0, seenSample = 0;
+    let numberLoss = 0;
     const samples = [];
     const seen = new Set();
     for (const r of rows) {
@@ -386,7 +402,7 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
         else if (typeof v === 'boolean') { /* counted as text */ }
         else {
           const num = parseNumber(v);
-          if (num) { numeric++; if (num.percent) percent++; }
+          if (num) { numeric++; if (num.percent) percent++; if (!numberKeepsText(v)) numberLoss++; }
           else if (parseDateValue(v)) dateLike++;
         }
       }
@@ -400,6 +416,14 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
       if (numeric / seenSample >= 0.8) type = 'number';
       else if (dateLike / seenSample >= 0.8) type = 'date';
     }
+    /* a number column that would lose a plus, a leading zero or digits is left
+       as text, and the reason travels with it so the page can say which column
+       and why */
+    let keptText = '';
+    if (type === 'number' && numberLoss > 0) {
+      type = 'text';
+      keptText = numberLoss >= numeric ? 'ids' : 'mixed';
+    }
     const percentUnit = numeric > 0 && percent / Math.max(1, numeric) > 0.6;
     return {
       key: 'c' + idx,
@@ -409,6 +433,7 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
       missing: rows.length - nonEmpty,
       distinct: 0,
       samples,
+      keptText,
       unit: percentUnit && type === 'number' ? '%' : '',
     };
   });
@@ -500,6 +525,7 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
     rowCount: rows.length,
     colCount: keep.length,
     dropped,
+    keptText: keep.filter((c) => c.keptText).map((c) => ({ name: c.name, why: c.keptText })),
     source: meta.source || '',
   };
 }

@@ -998,8 +998,16 @@ function render() {
   drawCharts();
 }
 
-function noticeHtml() {
-  if (!state.notice) return '';
+function keptTextChip(ds) {
+  const list = (ds && ds.keptText) || [];
+  if (!list.length) return '';
+  const ar = state.lang === 'ar';
+  const names = list.slice(0, 3).map((c) => c.name).join(ar ? '، ' : ', ') + (list.length > 3 ? '…' : '');
+  const label = (ar ? 'اتساب كـ نص: ' : 'kept as text: ') + names;
+  return `<span class="dhChip ghost" title="${esc(list.map((c) => c.name).join(ar ? '، ' : ', '))}">${esc(label)}</span>`;
+}
+
+function noticeHtml() {  if (!state.notice) return '';
   return `<div class="msg ${state.notice.type}" role="status">${esc(state.notice.text)}</div>`;
 }
 
@@ -1059,7 +1067,7 @@ function previewHtml() {
   <section class="panel">
     <div class="hrow">
       <h2>${esc(t('understood'))}</h2>
-      <span class="meta">${num(ds.rowCount)} ${esc(t('rows'))} · ${ds.colCount} ${esc(t('columns'))}${ds.dropped ? ` · ${esc(state.lang === 'ar' ? 'اتشال ' + ds.dropped + ' عمود فاضي' : ds.dropped + ' empty column dropped')}` : ''}</span>
+      <span class="meta">${num(ds.rowCount)} ${esc(t('rows'))} · ${ds.colCount} ${esc(t('columns'))}${ds.dropped ? ` · ${esc(state.lang === 'ar' ? 'اتشال ' + ds.dropped + ' عمود فاضي' : ds.dropped + ' empty column dropped')}` : ''}${ds.keptText && ds.keptText.length ? ` · ${esc((state.lang === 'ar' ? 'اتساب كـ نص: ' : 'kept as text: ') + ds.keptText.map((c) => c.name).join(state.lang === 'ar' ? '، ' : ', '))}` : ''}</span>
     </div>
     <div class="tableWrap">
       <table class="cols">
@@ -1176,6 +1184,7 @@ function headerBarHtml() {
       </div>
       <div class="dhMeta">
         <span class="dhChip">${num(ds.rowCount)} ${esc(t('rows'))}</span>
+        ${keptTextChip(ds)}
         ${range ? `<span class="dhChip">${esc(range)}</span>` : ''}
         <span class="dhChip ghost modeChip">${esc(state.mode === 'viewer' ? t('readOnly') : t('editorBadge'))}</span>
         <span class="dhChip ghost">${esc(published)}</span>
