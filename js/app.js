@@ -22,6 +22,7 @@ function hostLabel(name) {
 const LS = {
   lang: 'df.lang',
   published: 'df.published',
+  keys: 'df.keys',
   last: 'df.last',
 };
 
@@ -93,6 +94,9 @@ const T = {
   deleted: { ar: 'الرابط اتمسح', en: 'Link deleted' },
   myLinks: { ar: 'الروابط اللي عملتها', en: 'Links you published' },
   noLinks: { ar: 'لسه مفيش رابط منشور', en: 'No published links yet' },
+  clearDevice: { ar: 'امسح بيانات الجهاز', en: 'Clear this device' },
+  clearDeviceAsk: { ar: 'هيتشال من المتصفح ده آخر ملف وروابطك المحفوظة. الروابط اللي نشرتها على النت مش هتتأثر. نكمل؟', en: 'This removes the last file and your saved link list from this browser. Dashboards you published stay online. Continue?' },
+  clearedDevice: { ar: 'اتمسحت بيانات الجهاز', en: 'Cleared this device' },
   close: { ar: 'إغلاق', en: 'Close' },
   save: { ar: 'تم', en: 'Done' },
   cancel: { ar: 'إلغاء', en: 'Cancel' },
@@ -252,8 +256,27 @@ const state = {
   table: { page: 0, size: 25, sort: { key: null, dir: 'desc' } },
 };
 
+function readKeys() {
+  try { const k = JSON.parse(store.get(LS.keys) || '{}'); return k && typeof k === 'object' ? k : {}; } catch { return {}; }
+}
+function saveKeys(map) { return store.set(LS.keys, JSON.stringify(map)); }
+
 function readPublished() {
-  try { return JSON.parse(store.get(LS.published) || '[]'); } catch { return []; }
+  let list = [];
+  try { list = JSON.parse(store.get(LS.published) || '[]'); } catch { list = []; }
+  if (!Array.isArray(list)) return [];
+  /* The delete key for a published dashboard used to sit inside the same stored entry as
+     the dashboard itself, so anyone who read this browser's storage got the data and the
+     right to delete it together. The keys now live under their own key, and an entry that
+     still carries one is moved on the first read. */
+  const keys = readKeys();
+  let moved = false;
+  const out = list.map((e) => {
+    if (e && e.id && e.key) { keys[e.id] = e.key; moved = true; const c = { ...e }; delete c.key; return c; }
+    return e;
+  });
+  if (moved) { saveKeys(keys); store.set(LS.published, JSON.stringify(out)); }
+  return out;
 }
 /* A second tab publishes its own link, so the list is merged with what is
    already stored; writing this tab's stale copy over it dropped the other
@@ -266,7 +289,10 @@ function savePublished() {
     if (e && e.id && (!byId.has(e.id) || (e.created || 0) > (byId.get(e.id).created || 0))) byId.set(e.id, e);
   }
   const merged = [...byId.values()].sort((a, b) => (b.created || 0) - (a.created || 0)).slice(0, 40);
-  state.published = merged;
+  const keys = readKeys();
+  for (const e of merged) { if (e && e.id && e.key) keys[e.id] = e.key; }
+  saveKeys(keys);
+  state.published = merged.map((e) => { const c = { ...e }; delete c.key; return c; });
   const saved = store.set(LS.published, JSON.stringify(merged));
   if (!saved) state.notice = { type: 'warn', text: t('noStore') };
   return saved;
@@ -730,7 +756,7 @@ async function deleteShare(entry) {
       try {
         const res = await fetch(`${host.base}/api/d/${entry.id}`, {
           method: 'DELETE',
-          headers: { 'x-edit-key': entry.key || '' },
+          headers: { 'x-edit-key': entry.key || readKeys()[entry.id] || '' },
         });
         if (res.ok || res.status === 404) { ok = true; break; }
         lastErr = new Error(`HTTP ${res.status}`);
@@ -739,11 +765,29 @@ async function deleteShare(entry) {
     if (!ok) throw lastErr || new Error('no host answered');
     state.published = state.published.filter((p) => p.id !== entry.id);
     savePublished();
+    const keysLeft = readKeys(); delete keysLeft[entry.id]; saveKeys(keysLeft);
     if (state.share && state.share.id === entry.id) state.share = null;
     state.notice = { type: 'ok', text: t('deleted') };
   } catch (err) {
     state.notice = { type: 'bad', text: `${t('deleteFailed')}: ${String(err.message || err)}` };
   }
+  render();
+}
+
+/* Everything this browser kept about the person's own file lives under these keys:
+   the last dashboard, the published list, and the delete keys for those links. One
+   action removes all three, so a shared machine can be handed over clean. */
+function clearDevice() {
+  if (!confirm(t('clearDeviceAsk'))) return;
+  store.del(LS.last);
+  store.del(LS.published);
+  store.del(LS.keys);
+  state.published = [];
+  state.share = null;
+  state.ds = null;
+  state.fileName = '';
+  state.mode = 'editor';
+  state.notice = { type: 'ok', text: t('clearedDevice') };
   render();
 }
 
@@ -1047,6 +1091,7 @@ function uploadHtml() {
         <button class="btn big" data-act="sample">${esc(t('sample'))}</button>
       </div>
       ${hasLast ? `<button class="btn ghost small" data-act="restore">${esc(state.lang === 'ar' ? 'كمّل آخر ملف' : 'Continue last file')}</button>` : ''}
+      ${hasLast || state.published.length ? `<button class="btn ghost small" data-act="clear-device">${esc(t('clearDevice'))}</button>` : ''}
       <p class="meta">${esc(t('localOnly'))} · ${esc(t('offlineReady'))}</p>
     </div>
   </section>
@@ -1539,7 +1584,8 @@ function publishedHtml() {
   const list = state.published;
   if (!list.length) return '';
   return `<section class="card">
-    <div class="cardHead"><h2>${esc(t('myLinks'))}</h2></div>
+    <div class="cardHead"><h2>${esc(t('myLinks'))}</h2>
+      <button class="btn ghost small" data-act="clear-device">${esc(t('clearDevice'))}</button></div>
     <div class="pubList">${list.map((p) => `
       <div class="pubRow">
         <div class="pubInfo">
@@ -1908,6 +1954,7 @@ function bind() {
       else { const i = $('#shareUrl'); if (i) { i.select(); document.execCommand('copy'); done(); } }
       return;
     }
+    if (act === 'clear-device') { clearDevice(); return; }
     if (act === 'del-share') {
       if (!confirm(t('deleteConfirm'))) return;
       const entry = state.published.find((p) => p.id === el.dataset.id) || state.share;
