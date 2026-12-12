@@ -293,6 +293,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .drop{
   background:var(--card);border:1px dashed var(--line);border-radius:var(--radius);
   padding:28px 20px;text-align:center;display:grid;gap:12px;justify-items:center;
+  /* the empty state owns the first screen instead of stopping a third of the way
+     down it; capped so it never pushes the drop zone off a phone screen */
+  min-height:min(72vh,720px);align-content:center;
 }
 .dropInner{display:grid;gap:10px;justify-items:center}
 .brand{font-size:26px;font-weight:700;letter-spacing:-.4px;color:var(--ink)}
