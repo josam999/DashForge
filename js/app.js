@@ -1007,6 +1007,11 @@ function keptTextChip(ds) {
   return `<span class="dhChip ghost" title="${esc(list.map((c) => c.name).join(ar ? '، ' : ', '))}">${esc(label)}</span>`;
 }
 
+/* state.notice is a single slot shared by every writer in this file: file
+   errors, publish results, delete results and the storage warnings. Nothing
+   today writes twice in one action, but a second async writer would silently
+   replace whatever is showing. If you add one, give the slot a priority rule
+   (a failure holds it, a milder message waits) instead of a plain assignment. */
 function noticeHtml() {  if (!state.notice) return '';
   return `<div class="msg ${state.notice.type}" role="status">${esc(state.notice.text)}</div>`;
 }
