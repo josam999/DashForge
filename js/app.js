@@ -127,6 +127,7 @@ const T = {
   errXls: { ar: 'ملف .xls القديم مش مدعوم. افتحه في إكسل واحفظه بصيغة .xlsx.', en: 'Old .xls files are not supported. Open it in Excel and save as .xlsx.' },
   errEmpty: { ar: 'الملف فاضي أو مفيهوش صفوف.', en: 'The file is empty or has no rows.' },
   errNetwork: { ar: 'الشبكة مش راضية. جرّب تاني بعد شوية.', en: 'The network did not answer. Try again in a moment.' },
+  noStore: { ar: 'اللينك اشتغل، بس المتصفح ده مش بيحفظ بيانات هنا، فانسخ اللينك دلوقتي لأنه مش هيتسجل في قائمة لينكاتك.', en: 'The link works, but this browser will not save data here, so copy it now: it will not appear in your published list.' },
   errPublish: { ar: 'النشر مافيش', en: 'Publishing failed' },
   errTooBig: { ar: 'الداشبورد أكبر من 8 ميجا بعد الضغط. قلّل عدد الصفوف أو الأعمدة.', en: 'This dashboard is over 8 MB compressed. Fewer rows or columns will publish.' },
   needWorker: { ar: 'خدمة اللينكات مش متظبطة', en: 'The link service is not set up' },
@@ -203,8 +204,31 @@ function t(key) {
 
 /* ---------- state ---------- */
 
+/* Some browsers refuse storage outright (Safari private mode, a blocked
+   profile). A refused read at module scope used to kill the module before the
+   app could render, so every access goes through here and falls back to memory. */
+const store = (() => {
+  const mem = new Map();
+  let live = false;
+  try {
+    window.localStorage.setItem('df.probe', '1');
+    window.localStorage.removeItem('df.probe');
+    live = true;
+  } catch { live = false; }
+  return {
+    ok: live,
+    get(k) { try { return live ? window.localStorage.getItem(k) : (mem.has(k) ? mem.get(k) : null); } catch { return mem.has(k) ? mem.get(k) : null; } },
+    set(k, v) {
+      if (live) { try { window.localStorage.setItem(k, v); return true; } catch { live = false; } }
+      mem.set(k, v);
+      return false;
+    },
+    del(k) { try { if (live) window.localStorage.removeItem(k); } catch {} mem.delete(k); },
+  };
+})();
+
 const state = {
-  lang: localStorage.getItem(LS.lang) || 'ar',
+  lang: store.get(LS.lang) || 'ar',
   mode: 'editor',
   ds: null,
   sheets: null,
@@ -228,10 +252,23 @@ const state = {
 };
 
 function readPublished() {
-  try { return JSON.parse(localStorage.getItem(LS.published) || '[]'); } catch { return []; }
+  try { return JSON.parse(store.get(LS.published) || '[]'); } catch { return []; }
 }
+/* A second tab publishes its own link, so the list is merged with what is
+   already stored; writing this tab's stale copy over it dropped the other
+   tab's dashboard from the list. */
 function savePublished() {
-  try { localStorage.setItem(LS.published, JSON.stringify(state.published.slice(0, 40))); } catch {}
+  let disk = [];
+  try { disk = JSON.parse(store.get(LS.published) || '[]'); } catch { disk = []; }
+  const byId = new Map();
+  for (const e of [...state.published, ...(Array.isArray(disk) ? disk : [])]) {
+    if (e && e.id && (!byId.has(e.id) || (e.created || 0) > (byId.get(e.id).created || 0))) byId.set(e.id, e);
+  }
+  const merged = [...byId.values()].sort((a, b) => (b.created || 0) - (a.created || 0)).slice(0, 40);
+  state.published = merged;
+  const saved = store.set(LS.published, JSON.stringify(merged));
+  if (!saved) state.notice = { type: 'warn', text: t('noStore') };
+  return saved;
 }
 
 const $ = (sel) => document.querySelector(sel);
@@ -457,14 +494,14 @@ function rememberSession() {
     if (!state.ds) return;
     const payload = { v: 1, fileName: state.fileName, title: state.title, ds: state.ds, charts: state.charts, kpis: state.kpis };
     const json = JSON.stringify(payload);
-    if (json.length < 3_000_000) localStorage.setItem(LS.last, json);
-    else localStorage.removeItem(LS.last);
+    if (json.length < 3_000_000) store.set(LS.last, json);
+    else store.del(LS.last);
   } catch {}
 }
 
 function restoreSession() {
   try {
-    const raw = localStorage.getItem(LS.last);
+    const raw = store.get(LS.last);
     if (!raw) return false;
     const p = JSON.parse(raw);
     if (!p || !p.ds || !p.ds.rows) return false;
@@ -607,11 +644,14 @@ async function publish() {
     }
     let out = null, usedHost = null, lastErr = null;
     for (const host of HOSTS) {
+      const ctrl = new AbortController();
+      const cutoff = setTimeout(() => ctrl.abort(), 20000);
       try {
         const res = await fetch(`${host.base}/api/publish?enc=${enc}`, {
           method: 'POST',
           headers: { 'content-type': 'application/octet-stream' },
           body,
+          signal: ctrl.signal,
         });
         if (!res.ok) {
           const info = await res.json().catch(() => ({}));
@@ -625,6 +665,8 @@ async function publish() {
         break;
       } catch (err) {
         lastErr = err;
+      } finally {
+        clearTimeout(cutoff);
       }
     }
     if (!out) throw lastErr || new Error('no host answered');
@@ -914,7 +956,7 @@ function hydrateDataset(ds) {
 
 function setLang(lang, rerender = true) {
   state.lang = lang;
-  localStorage.setItem(LS.lang, lang);
+  store.set(LS.lang, lang);
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   if (rerender) render();
@@ -965,7 +1007,7 @@ function editorHtml() {
 }
 
 function uploadHtml() {
-  const hasLast = !!localStorage.getItem(LS.last);
+  const hasLast = !!store.get(LS.last);
   return `
   <section class="panel drop" id="dropZone">
     <div class="dropInner">
@@ -1753,7 +1795,7 @@ function bind() {
     if (act === 'sample') { loadSample(); return; }
     if (act === 'restore') { if (restoreSession()) render(); return; }
     if (act === 'change-file') {
-      localStorage.removeItem(LS.last);
+      store.del(LS.last);
       state.ds = null; state.sheets = null; state.charts = []; state.kpis = []; state.share = null; state.title = '';
       render(); return;
     }
@@ -1977,6 +2019,20 @@ function boot() {
   if (m) { loadShared(m[1]); }
   else if (d) { loadInline(d[1], d[2]); }
   else render();
+
+  /* the hash was only read once at boot, so pasting a share link into an open
+     tab, or pressing back or forward, changed the URL and nothing else */
+  window.addEventListener('hashchange', () => {
+    const h = location.hash || '';
+    const hm = h.match(/^#v=([A-Za-z0-9_-]+)/);
+    const hd = h.match(/^#d=([gr])([A-Za-z0-9_-]+)/);
+    if (hm) { loadShared(hm[1]); return; }
+    if (hd) { loadInline(hd[1], hd[2]); return; }
+    state.mode = 'editor';
+    state.viewerError = '';
+    state.selfLink = null;
+    render();
+  });
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
