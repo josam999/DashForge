@@ -566,12 +566,17 @@ function publishPayload() {
     ds: {
       name: ds.name,
       sheet: ds.sheet,
-      columns: ds.columns.map((c) => ({
-        key: c.key, name: c.name, type: c.type, unit: c.unit || '',
+      /* A dropped empty column leaves a hole in the middle of every row, so the
+         row arrays and the column list stopped agreeing: the reader walked the
+         row by position and every column after the hole showed its neighbour's
+         numbers. The payload now carries only the kept cells, in column order,
+         so position and column always match. */
+      columns: ds.columns.map((c, i) => ({
+        key: c.key, index: i, name: c.name, type: c.type, unit: c.unit || '',
         distinct: c.distinct, missing: c.missing,
         min: c.min ?? null, max: c.max ?? null, sum: c.sum ?? null,
       })),
-      rows: ds.rows,
+      rows: ds.rows.map((r) => ds.columns.map((c) => (r[c.index] === undefined ? null : r[c.index]))),
       rowCount: ds.rowCount,
     },
     charts: state.charts,
@@ -767,14 +772,21 @@ const safeNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 function sanitizeColumns(raw) {
   const out = [];
   const seen = new Set();
+  const usedIndex = new Set();
   for (let i = 0; i < raw.length && out.length < MAX_SHARED_COLS; i++) {
     const c = raw[i] && typeof raw[i] === 'object' ? raw[i] : {};
     let key = typeof c.key === 'string' && KEY_RE.test(c.key) ? c.key : 'c' + out.length;
     while (seen.has(key)) key = key + '_';
     seen.add(key);
+    /* the row arrays are indexed by the payload's own column position; trusting
+       the position in this list instead is what shifted a shared dashboard one
+       column to the left after a dropped column */
+    let index = Number.isInteger(c.index) && c.index >= 0 && c.index < 4096 ? c.index : out.length;
+    while (usedIndex.has(index)) index++;
+    usedIndex.add(index);
     out.push({
       key,
-      index: out.length,
+      index,
       name: safeText(c.name, 200) || 'column ' + (out.length + 1),
       type: COL_TYPES.has(c.type) ? c.type : 'text',
       unit: c.unit === '%' ? '%' : '',
@@ -835,7 +847,19 @@ function hydrateDataset(ds) {
   if (rawRows.length > MAX_ROWS + 5) throw new Error('payload_too_big');
   const columns = sanitizeColumns(Array.isArray(ds.columns) ? ds.columns : []);
   if (!columns.length) throw new Error('bad_payload');
-  const width = columns.length;
+  /* links published before the payload was repacked still carry the dropped
+     column as a hole, and their columns are keyed by the column's original
+     position (c0, c1, c3, c4). When the rows are wider than the column list,
+     that key is the only record of where a column really sits, so it wins. */
+  const rowWidth = rawRows.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 0);
+  if (rowWidth > columns.length) {
+    const fromKeys = columns.map((c) => (/^c(\d+)$/.exec(c.key) || [])[1]);
+    const nums = fromKeys.map((k) => (k === undefined ? -1 : Number(k)));
+    if (nums.every((n) => n >= 0 && n < rowWidth) && new Set(nums).size === nums.length) {
+      columns.forEach((c, i) => { c.index = nums[i]; });
+    }
+  }
+  const width = columns.reduce((m, c) => Math.max(m, c.index + 1), 0);
   const rows = new Array(rawRows.length);
   for (let i = 0; i < rawRows.length; i++) {
     const src = Array.isArray(rawRows[i]) ? rawRows[i] : [];
@@ -1521,7 +1545,7 @@ function dashboardHtml() {
   return `
   ${headerBarHtml()}
   ${noticeHtml()}
-  ${state.page === 'overview' ? shareResultHtml() + selfLinkHtml() : ''}
+  ${state.page === 'overview' ? shareResultHtml() + selfLinkHtml() : selfLinkHtml()}
   <div class="dashBody">
     ${filtersHtml()}
     <div class="dashMain">
