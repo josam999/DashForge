@@ -170,6 +170,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 /* Power BI visual header: title left, small icons right */
 .visualHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .visualHead .vTitle{font-size:12px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* on a phone the insights subtitle was cut to "كل جملة محسوبة من صفوف ..." and the
+   sentence that explains where the numbers come from is the reason a client trusts
+   the card, so it wraps instead of truncating there */
+@media(max-width:520px){.visualHead .vTitle{white-space:normal;text-overflow:clip;overflow:visible}}
 .visualHead .vSub{font-size:11px;color:var(--ink2);font-weight:400;margin-inline-start:6px}
 .vIcons{display:flex;gap:2px;align-items:center;flex:0 0 auto;opacity:.85}
 .vIcon{
