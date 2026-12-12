@@ -201,6 +201,16 @@ function niceDomain(min, max, count = 4) {
   return { ticks, lo, hi };
 }
 
+/* An Arabic dashboard reads right to left, so the value axis belongs on the
+   right and horizontal bars grow towards the left. Geometry only: the numbers
+   inside the chart stay LTR. */
+function isRTL() {
+  return typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
+}
+function mirrorPad(pad) {
+  return isRTL() ? { ...pad, l: pad.r, r: pad.l } : pad;
+}
+
 function axes(W, H, pad, min, max, locale, unit) {
   const { ticks, lo, hi } = niceDomain(min, max);
   const plotH = H - pad.t - pad.b;
@@ -210,7 +220,8 @@ function axes(W, H, pad, min, max, locale, unit) {
     const y = yAt(t);
     const zero = t === 0;
     g += `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="${zero && lo < 0 ? '#C8C6C4' : GRID}" stroke-width="1"/>`;
-    g += `<text x="${pad.l - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${AXIS}">${esc(fmtNum(t, locale, true, unit))}</text>`;
+    const rtl = isRTL();
+    g += `<text x="${rtl ? (W - pad.r + 6).toFixed(1) : (pad.l - 6).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="${rtl ? 'start' : 'end'}" font-size="10" fill="${AXIS}">${esc(fmtNum(t, locale, true, unit))}</text>`;
   }
   return { g, yAt, lo, hi, zeroY: yAt(0) };
 }
@@ -226,7 +237,7 @@ function renderBar(rows, ds, spec, W, H) {
   const a = aggregateRows(rows, ds, spec);
   if (!a || !a.list.length) return null;
   const list = a.list;
-  const pad = { t: 14, r: 10, b: 44, l: 46 };
+  const pad = mirrorPad({ t: 14, r: 10, b: 44, l: 46 });
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
   const vals = list.map((d) => d.value);
   const { g, yAt, zeroY } = axes(W, H, pad, Math.min(...vals), Math.max(...vals), spec.locale, a.mCol && a.mCol.unit);
@@ -259,6 +270,7 @@ function renderHBar(rows, ds, spec, W, H) {
   const a = aggregateRows(rows, ds, spec);
   if (!a || !a.list.length) return null;
   const list = a.list.slice(0, (spec.limit || 8) + 1);
+  const rtl = isRTL();
   const labelW = Math.min(132, Math.max(64, Math.round(W * 0.3)));
   const valueW = 54;
   const padL = labelW + 10;
@@ -267,18 +279,21 @@ function renderHBar(rows, ds, spec, W, H) {
   const vals = list.map((d) => d.value);
   const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
   const span = hi - lo || 1;
-  const x0 = padL + ((0 - lo) / span) * plotW;
+  /* in RTL the label column moves to the right, the value column to the left,
+     and the bars grow leftwards from the zero line */
+  const plotL = rtl ? valueW : padL;
+  const x0 = rtl ? plotL + plotW - ((0 - lo) / span) * plotW : padL + ((0 - lo) / span) * plotW;
   let out = '';
   if (lo < 0) out += `<line x1="${x0.toFixed(1)}" y1="4" x2="${x0.toFixed(1)}" y2="${(6 + list.length * rowH).toFixed(1)}" stroke="#C8C6C4" stroke-width="1"/>`;
   list.forEach((d, i) => {
     const y = 6 + i * rowH;
     const w = Math.max(2, (Math.abs(d.value) / span) * plotW);
-    const x = d.value < 0 ? x0 - w : x0;
+    const x = rtl ? (d.value < 0 ? x0 : x0 - w) : (d.value < 0 ? x0 - w : x0);
     const fill = d.isOthers ? NEUTRAL : d.value < 0 ? NEG : ACCENT;
-    out += `<text x="${labelW}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="${AXIS}">${esc(truncate(d.label, Math.max(6, Math.floor(labelW / 6.6))))}</text>`;
-    out += `<rect x="${padL}" y="${(y + 4).toFixed(1)}" width="${plotW}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="#F3F2F1"/>`;
+    out += `<text x="${rtl ? W - 4 : labelW}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="${AXIS}">${esc(truncate(d.label, Math.max(6, Math.floor(labelW / 6.6))))}</text>`;
+    out += `<rect x="${plotL}" y="${(y + 4).toFixed(1)}" width="${plotW}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="#F3F2F1"/>`;
     out += `<rect class="hit" data-tip="${esc(d.label)} · ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}" x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" width="${w.toFixed(1)}" height="${(rowH - 9).toFixed(1)}" rx="3" fill="${fill}"><title>${esc(d.label)}: ${esc(fmtNum(d.value, spec.locale, false, a.mCol && a.mCol.unit))}</title></rect>`;
-    out += `<text x="${(W - 6).toFixed(1)}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="${INK}">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
+    out += `<text x="${rtl ? 6 : (W - 6).toFixed(1)}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="${rtl ? 'start' : 'end'}" font-size="11" fill="${INK}">${esc(fmtNum(d.value, spec.locale, true, a.mCol && a.mCol.unit))}</text>`;
   });
   return out;
 }
@@ -287,7 +302,7 @@ function renderLine(rows, ds, spec, W, H, area = false) {
   const a = aggregateRows(rows, ds, spec);
   if (!a || a.list.length < 2) return null;
   const list = a.list;
-  const pad = { t: 18, r: 14, b: spec.axisTitles ? 62 : 40, l: spec.axisTitles ? 78 : 48 };
+  const pad = mirrorPad({ t: 18, r: 14, b: spec.axisTitles ? 62 : 40, l: spec.axisTitles ? 78 : 48 });
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
   const vals = list.map((d) => d.value);
   const { g, yAt, zeroY } = axes(W, H, pad, Math.min(...vals), Math.max(...vals), spec.locale, a.mCol && a.mCol.unit);
@@ -324,13 +339,15 @@ function renderLine(rows, ds, spec, W, H, area = false) {
     }
   });
   if (lastPartial) {
-    out += `<text x="${(W - pad.r).toFixed(1)}" y="11" text-anchor="end" font-size="9.5" fill="${AXIS}">${esc(spec.partialLabel || 'partial period')}</text>`;
+    const rtl = isRTL();
+    out += `<text x="${rtl ? pad.l.toFixed(1) : (W - pad.r).toFixed(1)}" y="11" text-anchor="${rtl ? 'start' : 'end'}" font-size="9.5" fill="${AXIS}">${esc(spec.partialLabel || 'partial period')}</text>`;
   }
   if (spec.axisTitles) {
     const yName = a.mCol ? a.mCol.name : '';
     const xName = a.dimCol ? a.dimCol.name : '';
     const cy = (pad.t + plotH / 2).toFixed(1);
-    out += `<text x="14" y="${cy}" font-size="10.5" fill="${AXIS}" text-anchor="middle" transform="rotate(-90 14 ${cy})">${esc(truncate(yName, 24))}</text>`;
+    const yx = isRTL() ? W - 12 : 14;
+    out += `<text x="${yx}" y="${cy}" font-size="10.5" fill="${AXIS}" text-anchor="middle" transform="rotate(-90 ${yx} ${cy})">${esc(truncate(yName, 24))}</text>`;
     out += `<text x="${(pad.l + plotW / 2).toFixed(1)}" y="${(H - 6).toFixed(1)}" font-size="10" fill="${AXIS}" text-anchor="middle">${esc(truncate(xName, 30))}</text>`;
   }
   return out;
@@ -390,7 +407,7 @@ function renderScatter(rows, ds, spec, W, H) {
   }
   if (pts.length < 2) return null;
   const sample = pts.length > 1500 ? pts.filter((_, i) => i % Math.ceil(pts.length / 1500) === 0) : pts;
-  const pad = { t: 12, r: 12, b: 34, l: 50 };
+  const pad = mirrorPad({ t: 12, r: 12, b: 34, l: 50 });
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
   const xs = sample.map((p) => p[0]), ys = sample.map((p) => p[1]);
   const xmin = Math.min(...xs), xmax = Math.max(...xs), ymin = Math.min(...ys), ymax = Math.max(...ys);
@@ -413,7 +430,7 @@ function renderHist(rows, ds, spec, W, H) {
   if (!col) return null;
   const bins = histogram(rows, col.index, 10);
   if (!bins.length) return null;
-  const pad = { t: 14, r: 10, b: 40, l: 46 };
+  const pad = mirrorPad({ t: 14, r: 10, b: 40, l: 46 });
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
   const max = Math.max(...bins.map((b) => b.value), 0);
   const { g, yAt, zeroY } = axes(W, H, pad, 0, max, spec.locale);

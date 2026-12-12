@@ -139,6 +139,9 @@ const T = {
   chartAdded: { ar: 'الرسم اتضاف', en: 'Chart added' },
   rowsCount: { ar: 'صفوف', en: 'rows' },
   unpublished: { ar: 'مش منشور', en: 'Not published' },
+  sharedBadge: { ar: 'لينك مشاركة', en: 'Shared link' },
+  footNote: { ar: 'مجاني، مفيش حساب، والملف بيتقرا على جهازك', en: 'Free, no account, and the file is read on your device' },
+  docTitle: { ar: 'Dash Forge — من إكسل لداشبورد ولينك يفتح عند أي حد', en: 'Dash Forge — from Excel to a dashboard and a link anyone can open' },
   viewOnlyBannerTitle: { ar: 'ده لينك مشاركة', en: 'This is a shared link' },
   deleteFailed: { ar: 'المسح مافيش', en: 'Delete failed' },
   selfLink: { ar: 'لينك احتياطي من غير سيرفر', en: 'Backup link, no server' },
@@ -927,6 +930,9 @@ function render() {
   }
   const tag = $('[data-i18n="tagline"]');
   if (tag) tag.textContent = t('tagline');
+  const foot = $('#footNote');
+  if (foot) foot.textContent = t('footNote');
+  document.title = t('docTitle');
   const langBtn = $('#langBtn');
   if (langBtn) langBtn.textContent = state.lang === 'ar' ? 'EN' : 'ع';
 
@@ -1105,7 +1111,9 @@ function headerBarHtml() {
   const ds = state.ds;
   const dc = dateCol();
   const range = dc ? `${fmtDay(dc.min)} — ${fmtDay(dc.max)}` : '';
-  const published = state.share?.created ? `${t('publishedAt')} ${fmtWhen(state.share.created)}` : t('unpublished');
+  const published = state.mode === 'viewer'
+    ? t('sharedBadge')
+    : state.share?.created ? `${t('publishedAt')} ${fmtWhen(state.share.created)}` : t('unpublished');
   return `<section class="dashHeader">
     <div class="dhLeft">
       <div class="dhTitleRow">
