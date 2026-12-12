@@ -423,3 +423,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
   .brandName{font-size:15px;white-space:nowrap}
   .tagline{display:none}
 }
+
+/* On a phone the filter rail stacks below the whole overview, roughly two screens
+   down, with nothing saying it is there. This chip is the way to it and only
+   exists where the rail is out of sight. */
+.railJump{display:none;cursor:pointer;font:inherit}
+@media(max-width:520px){.railJump{display:inline-flex;align-items:center;gap:4px}}

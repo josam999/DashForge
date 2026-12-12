@@ -1179,6 +1179,7 @@ function headerBarHtml() {
         ${range ? `<span class="dhChip">${esc(range)}</span>` : ''}
         <span class="dhChip ghost modeChip">${esc(state.mode === 'viewer' ? t('readOnly') : t('editorBadge'))}</span>
         <span class="dhChip ghost">${esc(published)}</span>
+        <button class="dhChip ghost railJump" data-act="rail-jump">${esc(t('filters'))} ↓</button>
       </div>
     </div>
     <div class="dhActions">
@@ -1818,6 +1819,11 @@ function bind() {
       const cur = state.filters.cat[key] || [];
       state.filters.cat[key] = cur.includes(val) ? cur.filter((v) => v !== val) : cur.concat([val]);
       refreshDynamic(); return;
+    }
+    if (act === 'rail-jump') {
+      const rail = document.querySelector('.rail');
+      if (rail) rail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
     }
     if (act === 'clear-filters') { state.filters = { cat: {}, date: {}, num: {}, q: '' }; state.table.page = 0; render(); return; }
     if (act === 'page') { state.page = el.dataset.page === 'details' ? 'details' : 'overview'; window.scrollTo(0, 0); render(); return; }
