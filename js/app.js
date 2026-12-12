@@ -127,6 +127,7 @@ const T = {
   errXls: { ar: 'ملف .xls القديم مش مدعوم. افتحه في إكسل واحفظه بصيغة .xlsx.', en: 'Old .xls files are not supported. Open it in Excel and save as .xlsx.' },
   errEmpty: { ar: 'الملف فاضي أو مفيهوش صفوف.', en: 'The file is empty or has no rows.' },
   errNetwork: { ar: 'الشبكة مش راضية. جرّب تاني بعد شوية.', en: 'The network did not answer. Try again in a moment.' },
+  errSlow: { ar: 'الخدمة مش بترد بسرعة، فمستنيتش أكتر من كده. اللينك الاحتياطي تحت جاهز.', en: 'The service did not answer in time, so I stopped waiting. The fallback link below is ready.' },
   noStore: { ar: 'اللينك اشتغل، بس المتصفح ده مش بيحفظ بيانات هنا، فانسخ اللينك دلوقتي لأنه مش هيتسجل في قائمة لينكاتك.', en: 'The link works, but this browser will not save data here, so copy it now: it will not appear in your published list.' },
   errPublish: { ar: 'النشر فشل', en: 'Publishing failed' },
   errTooBig: { ar: 'الداشبورد أكبر من 8 ميجا بعد الضغط. قلّل عدد الصفوف أو الأعمدة.', en: 'This dashboard is over 8 MB compressed. Fewer rows or columns will publish.' },
@@ -656,15 +657,20 @@ async function publish() {
         if (!res.ok) {
           const info = await res.json().catch(() => ({}));
           const why = info.error || `HTTP ${res.status}`;
+      /* the raw exception text (an English JS parse error) used to be appended
+         to the Arabic notice, so the reader got a browser message in the middle
+         of an Arabic sentence */
+      const friendly = why === 'rate_limited' || why === 'storage_full' ? why : /^HTTP \d+$/.test(why) ? why : 'service_error';
           // a rate limit or a full store will answer the same on the other host: stop asking
           if (why === 'rate_limited' || why === 'storage_full') { lastErr = new Error(why); break; }
-          throw new Error(why);
+          throw new Error(friendly);
         }
         out = await res.json();
         usedHost = host;
         break;
       } catch (err) {
-        lastErr = err;
+        lastErr = err && err.name === 'AbortError' ? new Error('timeout') : err;
+        if (lastErr && !/^(rate_limited|storage_full|service_error|timeout)$/.test(String(lastErr.message)) && !/^HTTP \d+$/.test(String(lastErr.message))) lastErr = new Error('service_error');
       } finally {
         clearTimeout(cutoff);
       }
@@ -681,8 +687,15 @@ async function publish() {
     render();
   } catch (err) {
     state.busy = false;
-    const reason = String(err.message || err);
-    const why = reason === 'rate_limited' ? t('errRate') : reason === 'storage_full' ? t('errFull') : `${t('workerDown')} (${reason})`;
+    const rawReason = String(err.message || err);
+    const reason = /^(rate_limited|storage_full|service_error|timeout)$/.test(rawReason) || /^HTTP \d+$/.test(rawReason) ? rawReason : 'service_error';
+    /* a bare "service_error" or a browser message in brackets is not something
+       a reader can act on, so the generic sentence carries it alone */
+    const why = reason === 'rate_limited' ? t('errRate')
+      : reason === 'storage_full' ? t('errFull')
+      : reason === 'timeout' ? t('errSlow')
+      : reason === 'service_error' ? t('workerDown')
+      : `${t('workerDown')} (${reason})`;
     try {
       const made = await selfContainedUrl();
       state.selfLink = { url: made.url, bytes: made.bytes, auto: true };
