@@ -66,7 +66,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 /* ---------- buttons ---------- */
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  min-height:32px;padding:6px 14px;border-radius:var(--radius);
+  min-height:44px;padding:6px 14px;border-radius:var(--radius);
   border:1px solid var(--line);background:var(--card);color:var(--ink);
   font-size:13px;font-weight:600;cursor:pointer;
 }
@@ -359,7 +359,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
   .kpiGrid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}
   .kpiValue{font-size:22px}
   .chartGrid{grid-template-columns:1fr}
-  .btn{min-height:40px;padding:8px 14px}
+  .btn{min-height:44px;padding:8px 14px}
   .btn.small{min-height:34px}
   .chip{min-height:36px}
   .slicerItem{min-height:38px;font-size:13px}
@@ -370,11 +370,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
   .vIcon,.iconBtn{width:38px;height:38px}
   .vIcon svg,.iconBtn svg{width:17px;height:17px}
   .slicerItem{min-height:44px}
-  .langBtn{min-height:40px;min-width:44px}
+  .langBtn{min-height:44px;min-width:44px}
   .linkRow input{min-height:44px}
   .pubRow{flex-wrap:wrap;gap:8px}
   .pubBtns{flex-wrap:wrap;width:100%}
-  .pubBtns .btn{flex:1 1 auto;min-height:40px}
+  .pubBtns .btn{flex:1 1 auto;min-height:44px}
   .pageTabs{padding-bottom:env(safe-area-inset-bottom)}
   .dataTable th,.dataTable td{padding:8px 10px}
 }
@@ -412,6 +412,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 }
 .badge.on{border-color:#BBDDF7;background:#EFF6FC;color:#0F5C99}
 .badge.ro{border-color:var(--line);background:var(--canvas);color:var(--ink2)}
+/* the language toggle carries .badge too, and .badge's 28px height won on source
+   order; a thumb-sized target has to be said with the same specificity */
+.badge.langBtn{min-height:44px;min-width:44px}
 .foot{display:flex;gap:6px;justify-content:center;padding:14px 0 4px;font-size:12px;color:var(--ink3)}
 #sheetHost{position:fixed;inset:0;z-index:40}
 #sheetHost[hidden]{display:none}
