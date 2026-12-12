@@ -2034,6 +2034,17 @@ function boot() {
   $('#fileInput').onchange = (ev) => { const f = ev.target.files?.[0]; ev.target.value = ''; handleFile(f); };
 
   const drop = () => $('#dropZone');
+  /* on a phone "drop it here" is an instruction nobody can follow and the dashed
+     box is the biggest target on the screen, so a tap on it opens the picker;
+     a tap on the button inside it is left to the button, which is why the guard
+     looks at what was clicked rather than at the zone alone */
+  document.addEventListener('click', (ev) => {
+    const z = drop();
+    if (!z || !z.contains(ev.target)) return;
+    if (ev.target.closest('button,a,label,input,select')) return;
+    const inp = $('#fileInput');
+    if (inp) inp.click();
+  });
   document.addEventListener('dragover', (ev) => { const z = drop(); if (!z) return; ev.preventDefault(); z.classList.add('over'); });
   document.addEventListener('dragleave', () => { const z = drop(); if (z) z.classList.remove('over'); });
   document.addEventListener('drop', (ev) => {
