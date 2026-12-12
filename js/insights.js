@@ -140,7 +140,7 @@ function stats(values) {
 /** The columns that carry a measure, a date and some categories — read from the values. */
 function pickRoles(ds) {
   const cols = ds.columns;
-  const allNums = cols.filter((c) => c.type === 'number' && c.distinct > 2);
+  const allNums = cols.filter((c) => c.type === 'number' && c.distinct >= (c.measureMin || 3));
   const usable = allNums.filter((c) => !c.idLike);
   const nums = usable.length ? usable : allNums;
   const full = nums.filter((c) => !c.mostlyEmpty);

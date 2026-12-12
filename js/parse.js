@@ -342,7 +342,7 @@ export function columnRoles(columns) {
   for (const col of columns) {
     let role = 'other';
     if (col.type === 'date' && col.distinct > 1) role = 'date';
-    else if (col.type === 'number' && !col.idLike && col.distinct > 2) role = 'measure';
+    else if (col.type === 'number' && !col.idLike && col.distinct >= (col.measureMin || 3)) role = 'measure';
     else if (col.type === 'number') role = col.idLike ? 'id' : 'number';
     else if (col.boolish && !col.mostlyEmpty) role = 'category';
     else if (col.distinct > 1 && col.distinct <= 40 && !col.mostlyEmpty) role = 'category';
@@ -499,6 +499,10 @@ export function buildDataset(rawHeader, rawRows, meta = {}) {
     col.allUnique = nonEmpty > 0 && seen.size === nonEmpty;
     // a label that never repeats and is a whole number is an id, not something to sum
     col.idLike = col.type === 'number' && col.allUnique && ints === nonEmpty && nonEmpty >= 10;
+    /* a small file is not a broken file: two rows typed by hand are still two
+       numbers, so the "needs three distinct values to be a measure" guard scales
+       down to the number of rows and never above three. */
+    col.measureMin = Math.min(3, Math.max(1, rows.length));
     col.boolish = col.type === 'text' && seen.size <= 3 && boolish === nonEmpty && nonEmpty > 0;
     col.negatives = negatives;
     col.avgLen = col.type === 'text' && nonEmpty ? chars / nonEmpty : 0;

@@ -380,7 +380,7 @@ const looksLikeRate = (name) => /سعر|سعري|نسبة|معدل|متوسط|pr
 const isRateName = (name) => looksLikeRate(name);
 
 function measuresOf(ds) {
-  const nums = ds.columns.filter((c) => c.type === 'number' && c.distinct > 2);
+  const nums = ds.columns.filter((c) => c.type === 'number' && c.distinct >= (c.measureMin || 3));
   const usable = nums.filter((c) => !c.idLike);
   const base = usable.length ? usable : nums;
   const full = base.filter((c) => !c.mostlyEmpty);
@@ -1144,7 +1144,7 @@ function previewHtml() {
 
 /* ========== dashboard rendering, BI layout ========== */
 
-const MEASURE_OK = (c) => c.type === 'number' && c.distinct > 2 && !c.idLike;
+const MEASURE_OK = (c) => c.type === 'number' && c.distinct >= (c.measureMin || 3) && !c.idLike;
 
 function dateCol() {
   if (!state.ds) return null;
@@ -1814,7 +1814,7 @@ function openChartEditor(id) {
 
 function defaultChart() {
   const ds = state.ds;
-  const nums = ds.columns.filter((c) => c.type === 'number' && c.distinct > 2);
+  const nums = ds.columns.filter((c) => c.type === 'number' && c.distinct >= (c.measureMin || 3));
   const dims = ds.columns.filter((c) => c.type === 'text' && c.distinct > 1 && c.distinct <= 40);
   const dates = ds.columns.filter((c) => c.type === 'date');
   if (dates.length && nums.length) return { id: uid(), type: 'line', dim: dates[0].key, measure: nums[0].key, agg: 'sum', title: `${nums[0].name} · ${dates[0].name}` };
