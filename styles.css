@@ -1,23 +1,26 @@
 /* DashForge — Power BI style report canvas.
-   Light canvas #F3F2F1, white visuals with a hairline border, Segoe UI, the
+   Light canvas var(--bg), white visuals with a hairline border, Segoe UI, the
    Power BI default palette. No heavy shadows, 8px rhythm, equal gutters. */
 
+/* Forge family palette - one look across every app. Source of truth: PodForge/css/app.css */
 :root{
-  --canvas:#F3F2F1;
-  --card:#FFFFFF;
-  --line:#E1DFDD;
-  --line2:#EDEBE9;
-  --ink:#252423;
-  --ink2:#605E5C;
-  --ink3:#6B6968;
-  --hover:#F3F2F1;
-  --sel:#EFF6FC;
-  --accent:#118DFF;
-  --up:#107C10;
-  --down:#D64550;
-  --warn:#8A6D00;
-  --gutter:8px;
-  --radius:4px;
+  --ink-base:#0b1b33; --ink2-base:#3d4f6d;
+  --blue900:#08203f; --blue800:#0b2f66; --blue700:#0f3f86; --blue600:#1457c0; --blue500:#1e6bef; --blue400:#5b95f7;
+  --blue100:#dbe8ff; --blue50:#eef4ff;
+  --line-base:#dde6f4; --bg:#f4f7fc; --card:#ffffff;
+  --shadow:0 10px 26px rgba(12,40,90,.09); --shadow-sm:0 4px 14px rgba(12,40,90,.07);
+  --blue600-rgb:20,87,192; --blue500-rgb:30,107,239; --blue400-rgb:91,149,247; --blue100-rgb:219,232,255;
+  --ok-rgb:15,107,63; --bad-rgb:180,35,24; --warn-rgb:138,83,0;
+  /* button tokens: a glass pass later changes only these four */
+  --btn-bg:#ffffff; --btn-border:var(--line); --btn-shadow:var(--shadow-sm); --btn-blur:none;
+  /* app roles, aliased onto the family palette. Status colours keep their meaning. */
+  --canvas:var(--bg);
+  --line:var(--line-base); --line2:var(--blue100);
+  --ink:var(--ink-base); --ink2:var(--ink2-base); --ink3:var(--ink2-base);
+  --hover:var(--blue50); --sel:var(--blue50);
+  --accent:var(--blue600);
+  --up:#0f6b3f; --down:#b42318; --warn:#8a5300;
+  --gutter:8px; --radius:4px;
 }
 
 *{box-sizing:border-box}
@@ -34,13 +37,13 @@ h1,h2,h3{font-weight:600;margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent);text-decoration:none}
 /* one focus ring for everything that can be reached with a keyboard */
-:focus-visible{outline:2px solid #0F5C99;outline-offset:2px;border-radius:3px}
+:focus-visible{outline:2px solid var(--blue700);outline-offset:2px;border-radius:3px}
 .btn:focus-visible,.chip:focus-visible,.pageTab:focus-visible,.iconBtn:focus-visible,
 .vIcon:focus-visible,.langBtn:focus-visible,.badge:focus-visible,.slicerItem:focus-within{
-  outline:2px solid #0F5C99;outline-offset:2px;
+  outline:2px solid var(--blue700);outline-offset:2px;
 }
 .dataTable th.sortable:focus-visible{outline-offset:-2px}
-input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #0F5C99;outline-offset:0;border-color:#0F5C99}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--blue700);outline-offset:0;border-color:var(--blue700)}
 .wrap{max-width:1440px;margin:0 auto;padding:8px 8px 52px}
 .center{display:flex;align-items:center}
 .muted{color:var(--ink2)}
@@ -73,8 +76,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .btn:hover{background:var(--hover)}
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.5;cursor:default}
-.btn.primary{background:#0b6fc4;border-color:#0b6fc4;color:#fff}
-.btn.primary:hover{background:#0a5fa8}
+.btn.primary{background:var(--blue600);border-color:var(--blue600);color:#fff}
+.btn.primary:hover{background:var(--blue700)}
 .btn.ghost{background:transparent}
 .btn.small{min-height:44px;padding:3px 10px;font-size:12px;font-weight:500}
 .linkBtn{background:none;border:0;padding:0;color:var(--accent);font-size:12px;cursor:pointer;display:inline-flex;align-items:center;min-height:44px}
@@ -226,15 +229,15 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .dataTable{border-collapse:collapse;width:100%;font-size:12.5px}
 .dataTable th,.dataTable td{padding:6px 10px;border-bottom:1px solid var(--line2);text-align:start;white-space:nowrap}
 .dataTable thead th{
-  background:#FAF9F8;color:var(--ink2);font-weight:600;font-size:12px;position:sticky;top:0;z-index:1;
+  background:var(--blue50);color:var(--ink2);font-weight:600;font-size:12px;position:sticky;top:0;z-index:1;
   border-bottom:1px solid var(--line);
 }
 .dataTable th.sortable{cursor:pointer}
 .dataTable th.sortable:hover{background:var(--hover);color:var(--ink)}
 .dataTable th.active{color:var(--accent)}
 .dataTable td.num,.dataTable th.num{text-align:end;font-variant-numeric:tabular-nums}
-.dataTable tbody tr:hover{background:#FAF9F8}
-.dataTable tfoot td{background:#FAF9F8;font-weight:600;border-top:1px solid var(--line);border-bottom:0}
+.dataTable tbody tr:hover{background:var(--blue50)}
+.dataTable tfoot td{background:var(--blue50);font-weight:600;border-top:1px solid var(--line);border-bottom:0}
 .tableTools{display:flex;gap:8px;align-items:center}
 .miniSelect{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2)}
 .miniSelect select{min-height:28px;padding:2px 6px;border:1px solid var(--line);border-radius:3px;background:var(--card);font-size:12px}
@@ -259,9 +262,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
   border-radius:var(--radius);padding:10px 12px;font-size:13px;margin:0 0 8px;overflow-wrap:anywhere;
   border:1px solid var(--line);background:var(--card);color:var(--ink);
 }
-.msg.ok{border-color:#107C10;background:#F1FAF1;color:#0B5A0B}
-.msg.warn{border-color:#C8A800;background:#FFFDF0;color:#5C4A00}
-.msg.bad{border-color:var(--down);background:#FDF3F4;color:#8A1F27}
+.msg.ok{border-color:var(--up);background:rgba(var(--ok-rgb),.08);color:var(--up)}
+.msg.warn{border-color:rgba(var(--warn-rgb),.55);background:rgba(var(--warn-rgb),.07);color:var(--warn)}
+.msg.bad{border-color:var(--down);background:rgba(var(--bad-rgb),.07);color:var(--down)}
 .shareBox{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px;margin-bottom:8px}
 .shareBox h2{font-size:13px;margin-bottom:8px}
 .linkRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -307,12 +310,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .tableWrap{overflow:auto;border:1px solid var(--line);border-radius:3px}
 .cols{border-collapse:collapse;width:100%;font-size:12.5px}
 .cols th,.cols td{padding:6px 10px;border-bottom:1px solid var(--line2);text-align:start;white-space:nowrap}
-.cols thead th{background:#FAF9F8;font-weight:600;color:var(--ink2)}
+.cols thead th{background:var(--blue50);font-weight:600;color:var(--ink2)}
 .cname{font-weight:600}
 .tagline,.foot{color:var(--ink2)}
 
 /* skeletons */
-.skelTitle,.skelKpi,.skelChart{background:linear-gradient(90deg,#F3F2F1 25%,#EDEBE9 37%,#F3F2F1 63%);background-size:400% 100%;animation:sk 1.2s ease-in-out infinite;border-radius:3px}
+.skelTitle,.skelKpi,.skelChart{background:linear-gradient(90deg,var(--blue50) 25%,var(--blue100) 37%,var(--blue50) 63%);background-size:400% 100%;animation:sk 1.2s ease-in-out infinite;border-radius:3px}
 .skelTitle{height:22px;width:220px;margin-bottom:10px}
 .skelKpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:8px}
 .skelKpi{height:88px}
@@ -322,7 +325,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 /* chart editor sheet */
 .sheetHost{position:fixed;inset:0;z-index:40;display:none}
 .sheetHost:not(:empty){display:block}
-.sheetBack{position:absolute;inset:0;background:rgba(37,36,35,.35)}
+.sheetBack{position:absolute;inset:0;background:rgba(12,40,90,.35)}
 .sheet{
   position:absolute;inset-inline:0;bottom:0;background:var(--card);border-radius:8px 8px 0 0;
   max-height:88vh;display:flex;flex-direction:column;border:1px solid var(--line);
@@ -336,7 +339,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .field select,.field input{
   width:100%;min-height:34px;padding:6px 8px;border:1px solid var(--line);border-radius:3px;background:var(--card);font-size:13px;color:var(--ink);
 }
-.sheetPreview{border:1px solid var(--line);border-radius:3px;padding:8px;min-height:120px;background:#FCFCFC}
+.sheetPreview{border:1px solid var(--line);border-radius:3px;padding:8px;min-height:120px;background:#ffffff}
 @media(min-width:760px){
   .sheet{inset-inline:auto;left:50%;transform:translateX(-50%);bottom:24px;width:540px;border-radius:6px}
 }
@@ -413,7 +416,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
   display:inline-flex;align-items:center;min-height:28px;padding:2px 10px;border-radius:14px;
   border:1px solid var(--line);background:var(--canvas);color:var(--ink2);font-size:12px;font-weight:600;
 }
-.badge.on{border-color:#BBDDF7;background:#EFF6FC;color:#0F5C99}
+.badge.on{border-color:var(--blue100);background:var(--blue50);color:var(--blue700)}
 .badge.ro{border-color:var(--line);background:var(--canvas);color:var(--ink2)}
 /* the language toggle carries .badge too, and .badge's 28px height won on source
    order; a thumb-sized target has to be said with the same specificity */

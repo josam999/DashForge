@@ -1,5 +1,5 @@
 /* DashForge offline shell: the editor keeps working without a network. */
-const CACHE = 'dashforge-v8';
+const CACHE = 'dashforge-v9';
 const SHELL = [
   './',
   './index.html',

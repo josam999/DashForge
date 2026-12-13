@@ -1,8 +1,8 @@
 /* DashForge — charts drawn as SVG. No chart library, so Arabic labels and RTL come out right. */
 
 // Power BI default palette, in order.
-export const PALETTE = ['#118DFF', '#12239E', '#E66C37', '#6B007B', '#E044A7', '#744EC2', '#D9B300', '#D64550'];
-export const ACCENT = '#118DFF';
+export const PALETTE = ['#1457c0', '#12239E', '#E66C37', '#6B007B', '#E044A7', '#744EC2', '#D9B300', '#D64550'];
+export const ACCENT = '#1457c0';
 export const NEUTRAL = '#A19F9D';
 export const GRID = '#E1DFDD';
 export const AXIS = '#605E5C';
